@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
+    <ProjectReference Include="..\..\src\AutocadMcp.Server\AutocadMcp.Server.csproj" />
+    <!-- A net10.0 project can't reference the net8.0-windows plugin, so its AutoCAD-free code (Logic/)
+         is compiled here as source. Using an AutoCAD type in Logic/ breaks this build, on purpose. -->
+    <Compile Include="..\..\src\AutocadMcp.Plugin\Logic\**\*.cs" LinkBase="PluginLogic" />
+  </ItemGroup>
+
+</Project>

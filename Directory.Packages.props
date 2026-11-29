@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' != ''">true</RestoreLockedMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Exact version: 25.1.1 targets .NET 10, but AutoCAD 2026 before 2026.1.2 runs on .NET 8. -->
+    <PackageVersion Include="AutoCAD.NET.Core" Version="[25.1.0]" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AutocadMcp.Plugin/AutocadMcp.Plugin.csproj" />
+    <Project Path="src/AutocadMcp.Protocol/AutocadMcp.Protocol.csproj" />
+    <Project Path="src/AutocadMcp.Server/AutocadMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AutocadMcp.Tests/AutocadMcp.Tests.csproj" />
+  </Folder>
+</Solution>

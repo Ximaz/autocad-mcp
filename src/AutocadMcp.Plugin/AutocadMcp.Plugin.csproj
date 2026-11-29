@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Loaded inside acad.exe: no NuGet package may ship with it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- Lets the plugin build on macOS and Linux. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- AutoCAD doesn't use the .deps.json file, so the output is only our DLLs. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
+    <!-- Compile-time only: AutoCAD provides these DLLs. Not the AutoCAD.NET package, which adds
+         AcMgd: headless AutoCAD (accoreconsole.exe) can't load code that uses it. -->
+    <PackageReference Include="AutoCAD.NET.Core" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
