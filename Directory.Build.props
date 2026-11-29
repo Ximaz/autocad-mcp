@@ -19,5 +19,10 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <!-- Also checks indirect packages for known vulnerabilities. -->
     <NuGetAuditMode>all</NuGetAuditMode>
+    <!-- NU1900: the vulnerability data could not be downloaded, so the check did not run.
+         It is only a warning outside CI, so a network problem doesn't fail local builds.
+         Later builds can repeat it without checking again: "dotnet restore -f" checks again.
+         It is here because .editorconfig only covers code rules. -->
+    <WarningsNotAsErrors Condition="'$(CI)' == ''">NU1900</WarningsNotAsErrors>
   </PropertyGroup>
 </Project>
