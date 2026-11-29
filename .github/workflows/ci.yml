@@ -1,6 +1,6 @@
 name: CI
 
-# First step of CI-01: build only. Tests are added by later tickets.
+# First steps of CI-01: build and unit tests. Later tickets add the rest.
 # "build" is a required check on main: renaming this job blocks every merge
 # until the branch ruleset is updated too.
 on:
@@ -64,3 +64,14 @@ jobs:
           global-json-file: global.json
       # GitHub sets CI=true, so the restore fails if a lock file is out of date.
       - run: dotnet build -c Release
+      # TreatNoTestsAsError: otherwise, finding no tests would count as a success.
+      - name: Unit tests (en-US)
+        shell: bash
+        env:
+          TEST_CULTURE: en-US
+        run: dotnet test -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Unit tests (fr-FR)
+        shell: bash
+        env:
+          TEST_CULTURE: fr-FR
+        run: dotnet test -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
