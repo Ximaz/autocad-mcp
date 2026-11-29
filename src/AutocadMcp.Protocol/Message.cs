@@ -42,8 +42,9 @@ public abstract record Message
     }
 }
 
-// Never rename, remove or add a required property in Hello and HelloAck: two
-// different versions must still understand each other to report the mismatch.
+// Never rename, remove or add a required property in Hello, HelloAck and ProtocolError,
+// and never rename "version_mismatch": two different versions must still understand
+// each other to report the mismatch.
 
 /// <summary>The first message on a connection, from the server to the plugin.</summary>
 public sealed record Hello : Message, IJsonOnDeserialized
