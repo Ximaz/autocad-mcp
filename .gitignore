@@ -2,3 +2,7 @@
 CLAUDE.md
 ROADMAP.typ
 ROADMAP.pdf
+bin/
+obj/
+TestResults/
+.vs/

@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- One version for every project. Releases override it from the git tag (CI-03). -->
+    <Version>0.1.0-dev</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' != ''">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+</Project>
