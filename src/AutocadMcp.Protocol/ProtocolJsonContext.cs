@@ -1,0 +1,14 @@
+using System.Text.Json.Serialization;
+
+namespace AutocadMcp.Protocol;
+
+/// <summary>
+/// JSON code generated at build time, without reflection. Each tool adds its own types here,
+/// and their round-trip tests.
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    MaxDepth = 64)]
+[JsonSerializable(typeof(Message))]
+public sealed partial class ProtocolJsonContext : JsonSerializerContext;
