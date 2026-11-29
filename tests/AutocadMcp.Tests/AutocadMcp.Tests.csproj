@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- net8.0: code used by the plugin (Protocol and Logic/), on the oldest .NET that AutoCAD 2026 uses.
+         net10.0: everything, including the server. -->
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <!-- xUnit v3 test projects are programs. -->
     <OutputType>Exe</OutputType>
-    <!-- Local runs can use a newer .NET if .NET 10 is missing. CI must use .NET 10, like the server. -->
+    <!-- Local runs can use a newer .NET if the right one is missing. In CI, each target must use its own. -->
     <RollForward Condition="'$(CI)' == ''">Major</RollForward>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -17,8 +19,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
-    <ProjectReference Include="..\..\src\AutocadMcp.Server\AutocadMcp.Server.csproj" />
-    <!-- A net10.0 project can't reference the net8.0-windows plugin, so its AutoCAD-free code (Logic/)
+    <!-- The server needs .NET 10, so its tests go in Server/. -->
+    <ProjectReference Include="..\..\src\AutocadMcp.Server\AutocadMcp.Server.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <Compile Remove="Server\**" Condition="'$(TargetFramework)' != 'net10.0'" />
+    <!-- This project can't reference the net8.0-windows plugin, so its AutoCAD-free code (Logic/)
          is compiled here as source. Using an AutoCAD type in Logic/ breaks this build, on purpose. -->
     <Compile Include="..\..\src\AutocadMcp.Plugin\Logic\**\*.cs" LinkBase="PluginLogic" />
   </ItemGroup>
