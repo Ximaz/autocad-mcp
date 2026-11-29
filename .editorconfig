@@ -12,5 +12,21 @@ indent_size = 4
 csharp_style_namespace_declarations = file_scoped:warning
 dotnet_sort_system_directives_first = true
 
+# Culture bugs: on French Windows, 1.5.ToString() gives "1,5".
+# These rules miss $"{d}", text + d, string.Join and StringBuilder.Append(d).
+# .NET turns them off in the server: InvariantGlobalization already prevents
+# these bugs there.
+dotnet_diagnostic.CA1304.severity = error
+dotnet_diagnostic.CA1305.severity = error
+dotnet_diagnostic.CA1307.severity = error
+dotnet_diagnostic.CA1309.severity = error
+dotnet_diagnostic.CA1310.severity = error
+dotnet_diagnostic.CA1311.severity = error
+
+# Library code must use ConfigureAwait(false). Never enable this for the plugin:
+# code that touches AutoCAD must stay on the main thread.
+[src/AutocadMcp.Protocol/**.cs]
+dotnet_diagnostic.CA2007.severity = error
+
 [*.md]
 trim_trailing_whitespace = false
