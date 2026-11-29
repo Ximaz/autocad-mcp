@@ -16,7 +16,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether "build" is needed. Don't replace it with a "paths" filter on
+  # the workflow: the required check would never report and would block the merge.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        shell: bash
+        env:
+          # In a pull request, HEAD is its merge with the base branch: HEAD^1 is the base.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          # Any other file triggers a build, so a new kind of file is never skipped by
+          # mistake. If the build or a test starts using one of these, remove it from
+          # the list (DOC-02 will test docs/tools.md).
+          # --no-renames lists old and new names: moving code into docs/ still builds.
+          files=$(git diff --name-only --no-renames "$BASE" HEAD -- . \
+            ':(exclude)*.md' \
+            ':(exclude)docs/' \
+            ':(exclude).gitignore' \
+            ':(exclude)LICENSE' \
+            ':(exclude).github/CODEOWNERS' \
+            ':(exclude).github/workflows/milestones.yml')
+          if [[ -n $files ]]; then build=true; else build=false; fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    # GitHub counts a skipped job as passed, so skip only on a clear "false".
+    # If "changes" fails, its output is empty and always() makes the build run.
+    if: ${{ always() && needs.changes.outputs.build != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
