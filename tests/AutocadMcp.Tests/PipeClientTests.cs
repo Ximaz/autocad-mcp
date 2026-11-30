@@ -743,6 +743,14 @@ public sealed class PipeClientTests : IDisposable
         wanted = null;
         await first.DisposeAsync();
         AssertEcho(22, await SendUntilClosedAsync(none, token));
+
+        // But not if the variable has the ID of the closed one.
+        wanted = "11";
+        await using var strict = NewClient(Find);
+        Assert.Contains(
+            "AUTOCAD_MCP_PID is \"11\"",
+            AssertError(ErrorCode.NotReady, await SendAsync(strict, 0, token)),
+            StringComparison.Ordinal);
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
