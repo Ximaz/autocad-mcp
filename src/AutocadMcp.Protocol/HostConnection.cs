@@ -43,9 +43,6 @@ internal sealed class HostConnection(
         await reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private static Response Failure(long id, ErrorCode code, string message) =>
-        new() { Id = id, Error = new ProtocolError { Code = code, Message = message } };
-
     private async Task ReadAllAsync()
     {
         while (true)
@@ -122,17 +119,17 @@ internal sealed class HostConnection(
         {
             response = request.TimeoutMs > 0
                 ? await handler(request, cancellationToken, new Reporter(this, request.Id)).ConfigureAwait(false)
-                : Failure(request.Id, ErrorCode.InvalidArguments, "timeoutMs must be greater than 0.");
+                : Response.Failure(request.Id, ErrorCode.InvalidArguments, "timeoutMs must be greater than 0.");
             response = response with { Id = request.Id };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            response = Failure(request.Id, ErrorCode.Cancelled, "The request was cancelled.");
+            response = Response.Failure(request.Id, ErrorCode.Cancelled, "The request was cancelled.");
         }
         catch (Exception e)
         {
             log($"Request {request.Id} failed: {e}");
-            response = Failure(request.Id, ErrorCode.HandlerFailed, $"{e.GetType().Name}: {e.Message}");
+            response = Response.Failure(request.Id, ErrorCode.HandlerFailed, $"{e.GetType().Name}: {e.Message}");
         }
 
         lock (pending)
@@ -152,7 +149,7 @@ internal sealed class HostConnection(
             // Too large, or it can't be written as JSON. If the connection is closed, this also fails.
             log($"Could not send the answer to request {request.Id}: {e.GetType().Name}: {e.Message}");
             var code = e is ProtocolException known ? known.Code : ErrorCode.HandlerFailed;
-            await TrySendAsync(Failure(request.Id, code, $"{e.GetType().Name}: {e.Message}")).ConfigureAwait(false);
+            await TrySendAsync(Response.Failure(request.Id, code, $"{e.GetType().Name}: {e.Message}")).ConfigureAwait(false);
         }
     }
 
@@ -190,7 +187,7 @@ internal sealed class HostConnection(
             foreach (var (id, _) in unanswered)
             {
                 await connection.WriteAsync(
-                    Failure(id, ErrorCode.Cancelled, "The connection to AutoCAD is closing."), limit.Token)
+                    Response.Failure(id, ErrorCode.Cancelled, "The connection to AutoCAD is closing."), limit.Token)
                     .ConfigureAwait(false);
             }
         }
