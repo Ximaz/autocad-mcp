@@ -31,23 +31,22 @@ public sealed class PipeNamesTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("")]
     [InlineData("34")]
-    [InlineData("56")]
-    public void A_single_autocad_is_used_whatever_the_variable(string? wanted) =>
+    public void A_single_autocad_is_used(string? wanted) =>
         Assert.Equal(Prefix + "34", PipeNames.Choose([.. Others, Prefix + "34"], Prefix, wanted));
 
     [Theory]
-    [InlineData("5")]
-    [InlineData(" 5 ")]
-    public void The_variable_chooses_between_several(string wanted) =>
-        Assert.Equal(Prefix + "5", PipeNames.Choose([Prefix + "34", .. Others, Prefix + "5"], Prefix, wanted));
+    [InlineData("5", "5")]
+    [InlineData("34", "34")]
+    [InlineData(" 5 ", "5")]
+    public void The_variable_chooses_between_several(string wanted, string expected) =>
+        Assert.Equal(Prefix + expected, PipeNames.Choose([Prefix + "34", .. Others, Prefix + "5"], Prefix, wanted));
 
     [Theory]
-    [InlineData(null, "AUTOCAD_MCP_PID is not set.")]
-    [InlineData("", "AUTOCAD_MCP_PID is not set.")]
-    [InlineData("7", "AUTOCAD_MCP_PID is \"7\", which is not one of them.")]
-    [InlineData("acad", "AUTOCAD_MCP_PID is \"acad\", which is not one of them.")]
-    public void Several_without_a_valid_variable_give_an_error_with_their_ids(string? wanted, string expected)
+    [InlineData(null)]
+    [InlineData("")]
+    public void Several_without_the_variable_give_an_error_with_their_ids(string? wanted)
     {
         var error = Assert.Throws<ProtocolException>(
             () => PipeNames.Choose([Prefix + "34", .. Others, Prefix + "5"], Prefix, wanted));
@@ -55,7 +54,26 @@ public sealed class PipeNamesTests
         Assert.Equal(ErrorCode.NotReady, error.Code);
         Assert.Equal(
             "Several AutoCAD instances are running, with these process IDs: 5, 34. "
-            + expected + " Set it to the one to use, or close the others.",
+            + "Set AUTOCAD_MCP_PID to the one to use, or close the others.",
+            error.Message);
+    }
+
+    [Theory]
+    [InlineData("7", "34")]
+    [InlineData("acad", "34")]
+    [InlineData(" ", "34")]
+    [InlineData("7", "5", "34")]
+    [InlineData("acad", "5", "34")]
+    public void Another_autocad_is_never_used_instead_of_the_variables(string wanted, params string[] running)
+    {
+        var error = Assert.Throws<ProtocolException>(
+            () => PipeNames.Choose([.. running.Reverse().Select(id => Prefix + id), .. Others], Prefix, wanted));
+
+        Assert.Equal(ErrorCode.NotReady, error.Code);
+        Assert.Equal(
+            $"AUTOCAD_MCP_PID is \"{wanted}\", but AutoCAD is running with these process IDs: "
+            + $"{string.Join(", ", running)}. The ID changes each time AutoCAD starts. "
+            + "Set the variable to the one to use, or remove it if only one is running.",
             error.Message);
     }
 

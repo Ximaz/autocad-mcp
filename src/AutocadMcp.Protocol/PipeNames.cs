@@ -10,7 +10,10 @@ namespace AutocadMcp.Protocol;
 /// </summary>
 public static class PipeNames
 {
-    /// <summary>If several AutoCAD instances are running, this variable has the process ID of the one to use.</summary>
+    /// <summary>
+    /// If this variable is set, only the AutoCAD with this process ID is used. It must be set
+    /// if several are running.
+    /// </summary>
     public const string ProcessIdVariable = "AUTOCAD_MCP_PID";
 
     [SupportedOSPlatform("windows")]
@@ -51,25 +54,27 @@ public static class PipeNames
                 "AutoCAD is not running, or the autocad-mcp plugin is not loaded. Start AutoCAD 2026 and try again.");
         }
 
-        if (processIds.Count == 1)
-        {
-            return Name(prefix, processIds[0]);
-        }
-
-        if (int.TryParse(wantedProcessId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wanted)
-            && processIds.Contains(wanted))
-        {
-            return Name(prefix, wanted);
-        }
-
         processIds.Sort();
-        var current = string.IsNullOrEmpty(wantedProcessId)
-            ? "is not set"
-            : $"is \"{wantedProcessId}\", which is not one of them";
-        throw new ProtocolException(
-            ErrorCode.NotReady,
-            $"Several AutoCAD instances are running, with these process IDs: {string.Join(", ", processIds)}. "
-            + $"{ProcessIdVariable} {current}. Set it to the one to use, or close the others.");
+        var found = string.Join(", ", processIds);
+        if (string.IsNullOrEmpty(wantedProcessId))
+        {
+            return processIds.Count == 1
+                ? Name(prefix, processIds[0])
+                : throw new ProtocolException(
+                    ErrorCode.NotReady,
+                    $"Several AutoCAD instances are running, with these process IDs: {found}. "
+                    + $"Set {ProcessIdVariable} to the one to use, or close the others.");
+        }
+
+        // Never another one, even if it is the only one: the next change would go to the wrong AutoCAD.
+        return int.TryParse(wantedProcessId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wanted)
+            && processIds.Contains(wanted)
+            ? Name(prefix, wanted)
+            : throw new ProtocolException(
+                ErrorCode.NotReady,
+                $"{ProcessIdVariable} is \"{wantedProcessId}\", but AutoCAD is running with these process IDs: {found}. "
+                + "The ID changes each time AutoCAD starts. "
+                + "Set the variable to the one to use, or remove it if only one is running.");
     }
 
     [SupportedOSPlatform("windows")]
