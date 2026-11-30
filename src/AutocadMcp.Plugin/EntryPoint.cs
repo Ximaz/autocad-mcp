@@ -1,0 +1,109 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Autodesk.AutoCAD.Runtime;
+using AutocadMcp.Plugin;
+using AutocadMcp.Plugin.Logic;
+using AutocadMcp.Protocol;
+using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
+
+[assembly: ExtensionApplication(typeof(EntryPoint))]
+
+// Without this, AutoCAD would look for commands in every class. There are none yet.
+[assembly: CommandClass(typeof(EntryPoint))]
+
+namespace AutocadMcp.Plugin;
+
+/// <summary>
+/// AutoCAD creates it when it loads the plugin, and calls both methods on its main thread.
+/// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "AutoCAD calls Terminate, never Dispose.")]
+public sealed class EntryPoint : IExtensionApplication
+{
+    private static readonly TimeSpan StopTimeLimit = TimeSpan.FromSeconds(2);
+
+    private readonly PluginLog log = new(
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "autocad-mcp", "logs"),
+        Environment.ProcessId,
+        TimeProvider.System);
+
+    private PipeHost? host;
+
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
+    public void Initialize()
+    {
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            Start();
+            var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            log.Write(string.Create(CultureInfo.InvariantCulture, $"Started in {elapsed:F0} ms."));
+        }
+        catch (System.Exception e)
+        {
+            log.Write($"Could not start: {e}");
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
+    public void Terminate()
+    {
+        try
+        {
+            Stop();
+        }
+        catch (System.Exception e)
+        {
+            log.Write($"Could not stop: {e}");
+        }
+    }
+
+    // Start and Stop are separate methods, so that Initialize and Terminate can catch the error
+    // if AutocadMcp.Protocol.dll is missing. .NET loads it just before the method that uses it runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Start()
+    {
+        log.DeleteOldFiles();
+
+        var ack = new HelloAck
+        {
+            ProtocolVersion = Handshake.ProtocolVersion,
+            PluginVersion = typeof(EntryPoint).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
+            AutocadVersion = (string)Application.GetSystemVariable("ACADVER"),
+            Locale = (string)Application.GetSystemVariable("LOCALE"),
+            Methods = [],
+        };
+        log.Write(
+            $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
+
+        var pipeName = PipeNames.ForProcess(Environment.ProcessId);
+
+        // PLG-03 will replace this handler.
+        host = new PipeHost(
+            pipeName,
+            ack,
+            (request, _, _) => Task.FromResult(
+                Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}")),
+            log.Write);
+        host.Start();
+        log.Write($"Listening on {pipeName}.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Stop()
+    {
+        if (host is null)
+        {
+            return;
+        }
+
+        // The host never needs the main thread, so it can stop while this waits.
+        log.Write(host.DisposeAsync().AsTask().Wait(StopTimeLimit)
+            ? "Stopped."
+            : "The pipe host didn't stop in time.");
+    }
+}
