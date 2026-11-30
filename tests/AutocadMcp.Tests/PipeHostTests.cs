@@ -19,7 +19,7 @@ public sealed class PipeHostTests : IDisposable
     private const int LimitMs = 20_000;
     private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
 
-    private static readonly HelloAck Ack = new()
+    internal static readonly HelloAck Ack = new()
     {
         ProtocolVersion = Handshake.ProtocolVersion,
         PluginVersion = "0.1.0",
@@ -640,15 +640,15 @@ public sealed class PipeHostTests : IDisposable
         Assert.Equal($"autocad-mcp.{identity.User?.Value}.1234", PipeNames.ForProcess(1234));
     }
 
-    private static Hello Hello { get; } =
+    internal static Hello Hello { get; } =
         new() { ProtocolVersion = Handshake.ProtocolVersion, ClientName = "server", ClientVersion = "0.1.0" };
 
-    private static Task<Response> EchoHandler(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
+    internal static Task<Response> EchoHandler(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
         Task.FromResult(Echo(request));
 
-    private static Response Echo(Request request) => new() { Id = request.Id, Result = request.Params };
+    internal static Response Echo(Request request) => new() { Id = request.Id, Result = request.Params };
 
-    private static async Task<Response> Never(CancellationToken cancel, bool ignore = false)
+    internal static async Task<Response> Never(CancellationToken cancel, bool ignore = false)
     {
         await Task.Delay(Timeout.Infinite, ignore ? CancellationToken.None : cancel);
         throw new UnreachableException();
@@ -691,21 +691,22 @@ public sealed class PipeHostTests : IDisposable
         return ids;
     }
 
-    private PipeHost Start(Handler handler)
-    {
-        // Except on Windows, .NET drops the waiting clients if every listener is closed at once,
-        // even for an instant. This extra pipe prevents that, and never accepts a client itself.
-        // On Windows, clients could connect to it.
-        if (!OperatingSystem.IsWindows())
-        {
-            extraPipe ??= new NamedPipeServerStream(
+    // Except on Windows, .NET drops the waiting clients if every listener is closed at once,
+    // even for an instant. This extra pipe prevents that, and never accepts a client itself.
+    // On Windows, clients could connect to it.
+    internal static NamedPipeServerStream? OpenExtraPipe(string pipeName) =>
+        OperatingSystem.IsWindows()
+            ? null
+            : new NamedPipeServerStream(
                 pipeName,
                 PipeDirection.InOut,
                 NamedPipeServerStream.MaxAllowedServerInstances,
                 PipeTransmissionMode.Byte,
                 Options);
-        }
 
+    private PipeHost Start(Handler handler)
+    {
+        extraPipe ??= OpenExtraPipe(pipeName);
         var host = new PipeHost(pipeName, Ack, handler, log.Enqueue);
         host.Start();
         return host;

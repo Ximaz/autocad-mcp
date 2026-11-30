@@ -109,6 +109,9 @@ public sealed record Response : Message
     public required long Id { get; init; }
     public JsonElement? Result { get; init; }
     public ProtocolError? Error { get; init; }
+
+    public static Response Failure(long id, ErrorCode code, string message) =>
+        new() { Id = id, Error = new ProtocolError { Code = code, Message = message } };
 }
 
 /// <summary>Asks the plugin to stop a request.</summary>
