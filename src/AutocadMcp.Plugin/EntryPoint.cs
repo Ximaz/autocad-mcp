@@ -30,6 +30,7 @@ public sealed class EntryPoint : IExtensionApplication
         Environment.ProcessId,
         TimeProvider.System);
 
+    private RequestQueue? queue;
     private PipeHost? host;
 
     [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
@@ -80,22 +81,50 @@ public sealed class EntryPoint : IExtensionApplication
         log.Write(
             $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
 
+        // The requests run in AutoCAD's Idle event. Measured in AutoCAD 2026 (see PLG-02, #24):
+        // - With a dialog open, posted work still ran, but Idle didn't come. So only Idle is safe.
+        // - On its own, Idle took up to 463 ms to come. After posting an empty message, up to 3.1 ms.
+        var mainThread = System.Threading.SynchronizationContext.Current
+            ?? throw new InvalidOperationException("AutoCAD's main thread has no SynchronizationContext.");
+        var requests = new RequestQueue(
+            () => Application.IsQuiescent, () => mainThread.Post(static _ => { }, null));
+        queue = requests;
+        Application.Idle += OnIdle;
+
         var pipeName = PipeNames.ForProcess(Environment.ProcessId);
 
-        // PLG-03 will replace this handler.
+        // PLG-03 will replace this step.
         host = new PipeHost(
             pipeName,
             ack,
-            (request, _, _) => Task.FromResult(
-                Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}")),
+            (request, cancel, _) => requests.RunAsync(
+                request,
+                () => Application.DocumentManager.MdiActiveDocument is null
+                    ? Response.Failure(request.Id, ErrorCode.NotReady, "No drawing is open in AutoCAD.")
+                    : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"),
+                cancel),
             log.Write);
         host.Start();
         log.Write($"Listening on {pipeName}.");
     }
 
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
+    private void OnIdle(object? sender, EventArgs e)
+    {
+        try
+        {
+            queue?.RunNext();
+        }
+        catch (System.Exception error)
+        {
+            log.Write($"Could not run the next request: {error}");
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Stop()
     {
+        Application.Idle -= OnIdle;
         if (host is null)
         {
             return;
