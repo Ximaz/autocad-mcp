@@ -25,6 +25,8 @@
     <!-- This project can't reference the net8.0-windows plugin, so its AutoCAD-free code (Logic/)
          is compiled here as source. Using an AutoCAD type in Logic/ breaks this build, on purpose. -->
     <Compile Include="..\..\src\AutocadMcp.Plugin\Logic\**\*.cs" LinkBase="PluginLogic" />
+    <!-- Also compiled into the server, which net10.0 already references. -->
+    <Compile Include="..\..\src\Shared\**\*.cs" LinkBase="Shared" Condition="'$(TargetFramework)' != 'net10.0'" />
   </ItemGroup>
 
 </Project>

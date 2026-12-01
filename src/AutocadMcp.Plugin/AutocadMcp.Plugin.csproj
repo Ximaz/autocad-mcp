@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
     <ProjectReference Include="..\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
     <!-- Compile-time only: AutoCAD provides these DLLs. Not the AutoCAD.NET package, which adds
          AcMgd: headless AutoCAD (accoreconsole.exe) can't load code that uses it. -->
