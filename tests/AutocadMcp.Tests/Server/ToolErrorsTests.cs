@@ -179,6 +179,7 @@ public sealed class ToolErrorsTests : IDisposable
             Assert.DoesNotContain(Secret, answer.GetRawText(), StringComparison.Ordinal);
         }
 
+        Assert.Empty(await server.StopAsync(TestContext.Current.CancellationToken));
         var log = server.ReadLog();
         Assert.Contains(logged, log, StringComparison.Ordinal);
         Assert.DoesNotContain(Secret, log, StringComparison.Ordinal);
@@ -191,6 +192,7 @@ public sealed class ToolErrorsTests : IDisposable
 
         await server.CallAsync(2, "bug", TestContext.Current.CancellationToken);
 
+        Assert.Empty(await server.StopAsync(TestContext.Current.CancellationToken));
         var log = server.ReadLog();
         Assert.Contains("bug failed: System.InvalidOperationException", log, StringComparison.Ordinal);
         Assert.Contains("bug failed: System.FormatException", log, StringComparison.Ordinal);
@@ -206,6 +208,7 @@ public sealed class ToolErrorsTests : IDisposable
 
         Assert.Equal(-32602, answer.GetProperty("error").GetProperty("code").GetInt32());
         Assert.False(answer.TryGetProperty("result", out _));
+        Assert.Empty(await server.StopAsync(TestContext.Current.CancellationToken));
         Assert.DoesNotContain("unknown failed", server.ReadLog(), StringComparison.Ordinal);
     }
 
@@ -280,7 +283,15 @@ public sealed class ToolErrorsTests : IDisposable
             return await ReadAsync(cancellationToken);
         }
 
-        public string ReadLog() => string.Concat(Directory.GetFiles(folder).Select(File.ReadAllText));
+        /// <summary>
+        /// Only after <see cref="StopAsync"/>. While the server runs, Windows can refuse to open
+        /// the file, and reading it could make the server lose a line.
+        /// </summary>
+        public string ReadLog()
+        {
+            Assert.True(run.IsCompletedSuccessfully);
+            return string.Concat(Directory.GetFiles(folder).Select(File.ReadAllText));
+        }
 
         /// <summary>Waits for all the calls, then returns the answers that weren't read yet.</summary>
         public async Task<IReadOnlyList<string>> StopAsync(CancellationToken cancellationToken)
