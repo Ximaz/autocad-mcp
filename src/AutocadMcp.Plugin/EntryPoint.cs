@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.Runtime;
 using AutocadMcp.Plugin;
 using AutocadMcp.Plugin.Logic;
@@ -31,6 +32,7 @@ public sealed class EntryPoint : IExtensionApplication
         TimeProvider.System);
 
     private RequestQueue? queue;
+    private Dispatcher<Document>? dispatcher;
     private PipeHost? host;
 
     [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
@@ -69,18 +71,6 @@ public sealed class EntryPoint : IExtensionApplication
     {
         log.DeleteOldFiles();
 
-        var ack = new HelloAck
-        {
-            ProtocolVersion = Handshake.ProtocolVersion,
-            PluginVersion = typeof(EntryPoint).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
-            AutocadVersion = (string)Application.GetSystemVariable("ACADVER"),
-            Locale = (string)Application.GetSystemVariable("LOCALE"),
-            Methods = [],
-        };
-        log.Write(
-            $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
-
         // The requests run in AutoCAD's Idle event. Measured in AutoCAD 2026 (see PLG-02, #24):
         // - With a dialog open, posted work still ran, but Idle didn't come. So only Idle is safe.
         // - On its own, Idle took up to 463 ms to come. After posting an empty message, up to 3.1 ms.
@@ -88,22 +78,31 @@ public sealed class EntryPoint : IExtensionApplication
             ?? throw new InvalidOperationException("AutoCAD's main thread has no SynchronizationContext.");
         var requests = new RequestQueue(
             () => Application.IsQuiescent, () => mainThread.Post(static _ => { }, null));
+        var handlers = new Dispatcher<Document>(
+            requests,
+            () => Application.DocumentManager.MdiActiveDocument,
+            static document => document.LockDocument(),
+            log.Write);
         queue = requests;
+        dispatcher = handlers;
         Application.Idle += OnIdle;
+        Application.DocumentManager.DocumentToBeDestroyed += OnDrawingClosing;
+
+        var ack = new HelloAck
+        {
+            ProtocolVersion = Handshake.ProtocolVersion,
+            PluginVersion = typeof(EntryPoint).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
+            AutocadVersion = (string)Application.GetSystemVariable("ACADVER"),
+            Locale = (string)Application.GetSystemVariable("LOCALE"),
+            Methods = handlers.Methods,
+        };
+        log.Write(
+            $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
 
         var pipeName = PipeNames.ForProcess(Environment.ProcessId);
-
-        // PLG-03 will replace this step.
         host = new PipeHost(
-            pipeName,
-            ack,
-            (request, cancel, _) => requests.RunAsync(
-                request,
-                () => Application.DocumentManager.MdiActiveDocument is null
-                    ? Response.Failure(request.Id, ErrorCode.NotReady, "No drawing is open in AutoCAD.")
-                    : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"),
-                cancel),
-            log.Write);
+            pipeName, ack, (request, cancel, progress) => handlers.RunAsync(request, progress, cancel), log.Write);
         host.Start();
         log.Write($"Listening on {pipeName}.");
     }
@@ -118,6 +117,20 @@ public sealed class EntryPoint : IExtensionApplication
         catch (System.Exception error)
         {
             log.Write($"Could not run the next request: {error}");
+        }
+    }
+
+    // Stop doesn't remove it: once no request runs, it does nothing.
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
+    private void OnDrawingClosing(object? sender, DocumentCollectionEventArgs e)
+    {
+        try
+        {
+            dispatcher?.DrawingClosing(e.Document);
+        }
+        catch (System.Exception error)
+        {
+            log.Write($"Could not check which drawing is closing: {error}");
         }
     }
 
