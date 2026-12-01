@@ -362,7 +362,7 @@ public sealed class PipeClientTests : IDisposable
             await Task.WhenAny(pending);
             foreach (var request in pending)
             {
-                Assert.Contains("lost", AssertError(ErrorCode.NotReady, await request), StringComparison.Ordinal);
+                Assert.Contains("lost", AssertError(ErrorCode.ConnectionLost, await request), StringComparison.Ordinal);
             }
 
             Assert.Equal(round, searches);
@@ -396,8 +396,8 @@ public sealed class PipeClientTests : IDisposable
         Assert.False(second.IsCompleted);
 
         release.Set();
-        AssertError(ErrorCode.NotReady, await first);
-        AssertError(ErrorCode.NotReady, await second);
+        AssertError(ErrorCode.ConnectionLost, await first);
+        AssertError(ErrorCode.ConnectionLost, await second);
         await using var host = Start(PipeHostTests.EchoHandler);
         AssertEcho(3, await SendAsync(client, 3, token));
         Assert.Equal(2, searches);
@@ -422,7 +422,7 @@ public sealed class PipeClientTests : IDisposable
             sent = SendAsync(client, round, token);
             if (await Task.WhenAny(sent, restarted) == sent)
             {
-                Assert.Contains("lost", AssertError(ErrorCode.NotReady, await sent), StringComparison.Ordinal);
+                Assert.Contains("lost", AssertError(ErrorCode.ConnectionLost, await sent), StringComparison.Ordinal);
                 sent = SendAsync(client, round, token);
             }
 
@@ -432,7 +432,7 @@ public sealed class PipeClientTests : IDisposable
         }
 
         await plugin.DisposeAsync();
-        Assert.Contains("lost", AssertError(ErrorCode.NotReady, await sent), StringComparison.Ordinal);
+        Assert.Contains("lost", AssertError(ErrorCode.ConnectionLost, await sent), StringComparison.Ordinal);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -446,7 +446,7 @@ public sealed class PipeClientTests : IDisposable
             Assert.IsType<Request>(await plugin.ReadAsync(token));
         }
 
-        AssertError(ErrorCode.NotReady, await lost);
+        AssertError(ErrorCode.ConnectionLost, await lost);
         var next = SendAsync(client, 2, token);
         await using var restarted = await AcceptAsync(token);
         var request = Assert.IsType<Request>(await restarted.ReadAsync(token));
@@ -495,7 +495,7 @@ public sealed class PipeClientTests : IDisposable
 
             await pipe.WriteAsync(InvalidFrames[name], token);
 
-            AssertError(ErrorCode.NotReady, await pending);
+            AssertError(ErrorCode.ConnectionLost, await pending);
             Assert.Null(await plugin.ReadAsync(token));
         }
 
@@ -599,7 +599,7 @@ public sealed class PipeClientTests : IDisposable
 
         var answer = await SendAsync(client, 1, token, progress: new Updates(() => throw new InvalidOperationException("broken")));
 
-        AssertError(ErrorCode.NotReady, answer);
+        AssertError(ErrorCode.ConnectionLost, answer);
         Assert.Contains("Lost the connection to AutoCAD: InvalidOperationException: broken", clientLog);
         AssertEcho(2, await SendAsync(client, 2, token));
     }
@@ -644,7 +644,7 @@ public sealed class PipeClientTests : IDisposable
 
         await client.DisposeAsync();
 
-        AssertError(ErrorCode.NotReady, await pending);
+        AssertError(ErrorCode.ConnectionLost, await pending);
         await cancelled.Task.WaitAsync(token);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => SendAsync(client, 2, token));
         await client.DisposeAsync();

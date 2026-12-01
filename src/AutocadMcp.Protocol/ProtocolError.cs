@@ -23,11 +23,22 @@ public sealed record ProtocolError : IJsonOnDeserialized
 public enum ErrorCode
 {
     VersionMismatch,
+
+    /// <summary>The request did not run.</summary>
     NotReady,
+
+    /// <summary>
+    /// The request may have run, so sending it again could change the drawing twice. Only the
+    /// server's end of the pipe uses it: it is never sent.
+    /// </summary>
+    ConnectionLost,
     Busy,
     Timeout,
     Cancelled,
+
+    /// <summary>Nothing was changed: handlers must check the arguments before their first change.</summary>
     InvalidArguments,
+
     NotFound,
     UnknownMethod,
     FrameTooLarge,

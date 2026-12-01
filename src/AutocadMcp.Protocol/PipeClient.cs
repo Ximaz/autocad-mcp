@@ -32,7 +32,7 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
 
     /// <summary>
     /// Never sends a request twice, because that could change the drawing twice. After
-    /// <see cref="ErrorCode.NotReady"/>, <see cref="ErrorCode.Timeout"/> or
+    /// <see cref="ErrorCode.ConnectionLost"/>, <see cref="ErrorCode.Timeout"/> or
     /// <see cref="ErrorCode.Cancelled"/>, the request may still have run.
     /// </summary>
     /// <param name="method">The plugin's method to run.</param>
@@ -81,7 +81,7 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
         }
     }
 
-    /// <summary>Closes the connection. Pending requests get <see cref="ErrorCode.NotReady"/>.</summary>
+    /// <summary>Closes the connection. Pending requests get <see cref="ErrorCode.ConnectionLost"/>.</summary>
     public async ValueTask DisposeAsync()
     {
         Task? last;
