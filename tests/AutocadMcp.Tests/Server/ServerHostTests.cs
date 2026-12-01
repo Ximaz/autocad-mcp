@@ -48,14 +48,12 @@ public sealed class ServerHostTests : IDisposable
 
         Assert.True(time.Elapsed < TimeSpan.FromSeconds(2), $"It stopped after {time.Elapsed}.");
         await tools.Cancelled.Task.WaitAsync(TestContext.Current.CancellationToken);
-        tools.End.SetResult();
     }
 
     private sealed class SlowTools
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         [McpServerTool(Name = "stops")]
         public async Task<string> StopsAsync(CancellationToken cancellationToken)
@@ -63,7 +61,7 @@ public sealed class ServerHostTests : IDisposable
             Started.SetResult();
             try
             {
-                await End.Task.WaitAsync(cancellationToken);
+                await Task.Delay(Timeout.Infinite, cancellationToken);
             }
             finally
             {
@@ -78,7 +76,9 @@ public sealed class ServerHostTests : IDisposable
         {
             await using var registration = cancellationToken.Register(Cancelled.SetResult);
             Started.SetResult();
-            await End.Task.WaitAsync(CancellationToken.None);
+
+            // It never ends: the SDK would log that, maybe while the test deletes its folder.
+            await Task.Delay(Timeout.Infinite, CancellationToken.None);
             return "done";
         }
     }

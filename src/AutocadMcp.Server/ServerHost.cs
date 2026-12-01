@@ -41,7 +41,7 @@ internal static class ServerHost
 
             // Otherwise, tools/list is an error until there is a tool (TOOL-01).
             options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
-        }));
+        }).WithRequestFilters(filters => filters.AddCallToolFilter(next => ToolErrors.Filter(log, next))));
 
         // Never disposed: that would wait for a tool that ignores its cancellation, even after
         // the time limit. The process is about to exit anyway.

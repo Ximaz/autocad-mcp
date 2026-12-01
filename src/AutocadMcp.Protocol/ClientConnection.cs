@@ -133,7 +133,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     }
 
     private static Response Lost(long id) => Response.Failure(
-        id, ErrorCode.NotReady, "The connection to AutoCAD was lost. The request may still have run.");
+        id, ErrorCode.ConnectionLost, "The connection to AutoCAD was lost. The request may still have run.");
 
     // An invalid message closes the connection. It could be an answer, and its request would
     // wait for it until its time limit.
