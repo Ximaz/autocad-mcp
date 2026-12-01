@@ -8,6 +8,7 @@ using Autodesk.AutoCAD.Runtime;
 using AutocadMcp.Plugin;
 using AutocadMcp.Plugin.Logic;
 using AutocadMcp.Protocol;
+using AutocadMcp.Shared;
 using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 
 [assembly: ExtensionApplication(typeof(EntryPoint))]
@@ -25,11 +26,7 @@ public sealed class EntryPoint : IExtensionApplication
 {
     private static readonly TimeSpan StopTimeLimit = TimeSpan.FromSeconds(2);
 
-    private readonly PluginLog log = new(
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "autocad-mcp", "logs"),
-        Environment.ProcessId,
-        TimeProvider.System);
+    private readonly LogFile log = new("plugin", LogFile.DefaultFolder, Environment.ProcessId, TimeProvider.System);
 
     private RequestQueue? queue;
     private Dispatcher<Document>? dispatcher;

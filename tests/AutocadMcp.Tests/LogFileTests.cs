@@ -1,10 +1,10 @@
 using System.Globalization;
-using AutocadMcp.Plugin.Logic;
+using AutocadMcp.Shared;
 using Xunit;
 
 namespace AutocadMcp.Tests;
 
-public sealed class PluginLogTests : IDisposable
+public sealed class LogFileTests : IDisposable
 {
     private const int ProcessId = 1234;
 
@@ -14,12 +14,12 @@ public sealed class PluginLogTests : IDisposable
     private readonly Clock clock = new() { UtcNow = new DateTimeOffset(2026, 11, 30, 23, 5, 7, 89, TimeSpan.Zero) };
 
     private readonly string folder;
-    private readonly PluginLog log;
+    private readonly LogFile log;
 
-    public PluginLogTests()
+    public LogFileTests()
     {
         folder = Path.Combine(parent, "new", "logs");
-        log = new PluginLog(folder, ProcessId, clock);
+        log = new LogFile("plugin", folder, ProcessId, clock);
     }
 
     public void Dispose() => Directory.Delete(parent, recursive: true);
@@ -52,7 +52,7 @@ public sealed class PluginLogTests : IDisposable
     public void Each_day_and_each_process_has_its_own_file()
     {
         log.Write("first day");
-        new PluginLog(folder, 5678, clock).Write("other process");
+        new LogFile("plugin", folder, 5678, clock).Write("other process");
         clock.UtcNow += TimeSpan.FromDays(1);
         log.Write("second day");
 
@@ -77,7 +77,7 @@ public sealed class PluginLogTests : IDisposable
     [Fact]
     public void Long_messages_are_cut()
     {
-        var longest = new string('a', PluginLog.MaxLength);
+        var longest = new string('a', LogFile.MaxLength);
         log.Write(longest);
         log.Write(longest + "b");
 
@@ -97,7 +97,7 @@ public sealed class PluginLogTests : IDisposable
     }
 
     [Fact]
-    public void Only_old_plugin_files_are_deleted()
+    public void Each_program_only_deletes_its_own_old_files()
     {
         Directory.CreateDirectory(folder);
         CreateFile("plugin-20261101-1.log", TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
@@ -108,6 +108,10 @@ public sealed class PluginLogTests : IDisposable
         log.DeleteOldFiles();
 
         Assert.Equal(["plugin-20261101-2.log", "plugin-notes.txt", "server-20261101.log"], FileNames());
+
+        new LogFile("server", folder, ProcessId, clock).DeleteOldFiles();
+
+        Assert.Equal(["plugin-20261101-2.log", "plugin-notes.txt"], FileNames());
 
         void CreateFile(string name, TimeSpan age)
         {
@@ -131,7 +135,7 @@ public sealed class PluginLogTests : IDisposable
         // A file where the folder should be.
         var blocked = Path.Combine(parent, "blocked");
         File.WriteAllText(blocked, "unchanged");
-        var blockedLog = new PluginLog(blocked, ProcessId, clock);
+        var blockedLog = new LogFile("plugin", blocked, ProcessId, clock);
 
         blockedLog.Write("lost");
         blockedLog.DeleteOldFiles();

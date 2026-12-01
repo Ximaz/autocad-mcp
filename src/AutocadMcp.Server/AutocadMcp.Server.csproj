@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
+    <InternalsVisibleTo Include="AutocadMcp.Tests" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="ModelContextProtocol" />
     <ProjectReference Include="..\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
   </ItemGroup>
 
