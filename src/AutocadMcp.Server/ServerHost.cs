@@ -48,6 +48,9 @@ internal static class ServerHost
         })
         .WithRequestFilters(filters => filters
             .AddCallToolFilter(next => ToolErrors.Filter(log, next))
+
+            // Inside ToolErrors.Filter, which makes its exception a result.
+            .AddCallToolFilter(Arguments.Filter)
             .AddListToolsFilter(ToolCatalogue.List))
         .WithMessageFilters(filters => filters.AddOutgoingFilter(ToolCatalogue.NeverChanges)));
 
