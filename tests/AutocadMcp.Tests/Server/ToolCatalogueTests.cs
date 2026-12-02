@@ -1,12 +1,8 @@
 using System.ComponentModel;
-using System.IO.Pipelines;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AutocadMcp.Server;
-using AutocadMcp.Shared;
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 using Xunit;
@@ -38,7 +34,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
     [Fact(Timeout = LimitMs)]
     public async Task The_real_catalogue_follows_the_rules_and_fits_the_budget()
     {
-        var answers = await ExchangeAsync(_ => { }, [Discover, List], TestContext.Current.CancellationToken);
+        var answers = await ServerExchange.ExchangeAsync(folder, _ => { }, [Discover, List], TestContext.Current.CancellationToken);
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
@@ -47,7 +43,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
     [Fact(Timeout = LimitMs)]
     public async Task Tools_made_with_the_SDK_can_follow_every_rule()
     {
-        var answers = await ExchangeAsync(AddSampleTools, [Discover, List], TestContext.Current.CancellationToken);
+        var answers = await ServerExchange.ExchangeAsync(folder, AddSampleTools, [Discover, List], TestContext.Current.CancellationToken);
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(
@@ -58,7 +54,8 @@ public sealed partial class ToolCatalogueTests : IDisposable
     [Fact(Timeout = LimitMs)]
     public async Task Older_clients_get_no_cache_fields_and_no_list_changes()
     {
-        var answers = await ExchangeAsync(
+        var answers = await ServerExchange.ExchangeAsync(
+            folder,
             AddSampleTools,
             [
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""",
@@ -83,6 +80,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
     [InlineData("inputSchema.type", "\"string\"", "good_tool: inputSchema isn't an object.")]
     [InlineData("inputSchema.additionalProperties", null, "good_tool: an object in inputSchema allows other properties.")]
     [InlineData("inputSchema.properties.point.additionalProperties", "true", "good_tool: an object in inputSchema allows other properties.")]
+    [InlineData("inputSchema.properties.point.pattern", "\"^a$\"", "good_tool: the server doesn't check pattern in inputSchema.")]
     [InlineData("outputSchema", null, "good_tool: no outputSchema.")]
     [InlineData("annotations.readOnlyHint", null, "good_tool: readOnlyHint isn't set.")]
     [InlineData("annotations.destructiveHint", null, "good_tool: destructiveHint isn't set.")]
@@ -155,22 +153,11 @@ public sealed partial class ToolCatalogueTests : IDisposable
             Problems(discover, list));
     }
 
-    private static void AddSampleTools(IMcpServerBuilder server)
-    {
-        // WithTools<T> has no option to disallow other properties, so these are made one by one.
-        var options = new McpServerToolCreateOptions
-        {
-            SchemaCreateOptions = new AIJsonSchemaCreateOptions
-            {
-                TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
-            },
-        };
-        server.WithTools(
-            [
-                McpServerTool.Create(typeof(SampleTools).GetMethod(nameof(SampleTools.B))!, target: null, options),
-                McpServerTool.Create(typeof(SampleTools).GetMethod(nameof(SampleTools.A))!, target: null, options),
-            ]);
-    }
+    private static void AddSampleTools(IMcpServerBuilder server) => server.WithTools(
+        [
+            ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.B)),
+            ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.A)),
+        ]);
 
     private static List<string> ProblemsWith(Action<JsonArray> change)
     {
@@ -185,7 +172,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
         return Problems(discover, list);
     }
 
-    /// <summary>The rules from SRV-02 (#28).</summary>
+    /// <summary>The rules from SRV-02 (#28), and SRV-03 (#30) for the keywords.</summary>
     private static List<string> Problems(JsonNode discover, JsonNode list)
     {
         var problems = new List<string>();
@@ -207,6 +194,10 @@ public sealed partial class ToolCatalogueTests : IDisposable
                 $"{name}: no description, or more than 400 characters.");
             Check(tool["inputSchema"]?["type"]?.GetValue<string>() == "object", $"{name}: inputSchema isn't an object.");
             Check(Closed(tool["inputSchema"]), $"{name}: an object in inputSchema allows other properties.");
+            var keyword = tool["inputSchema"] is JsonObject schema
+                ? Arguments.UnknownKeyword(JsonElement.Parse(schema.ToJsonString()))
+                : null;
+            Check(keyword is null, $"{name}: the server doesn't check {keyword} in inputSchema.");
             Check(tool["outputSchema"] is JsonObject, $"{name}: no outputSchema.");
             foreach (var hint in (string[])["readOnlyHint", "destructiveHint", "idempotentHint"])
             {
@@ -252,39 +243,6 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
     [GeneratedRegex("^[a-z0-9_]+$")]
     private static partial Regex SnakeCase();
-
-    /// <summary>Sends the messages one at a time, and returns each request's result.</summary>
-    private async Task<List<JsonNode>> ExchangeAsync(
-        Action<IMcpServerBuilder> addTools, string[] messages, CancellationToken token)
-    {
-        var input = new Pipe();
-        var output = new Pipe();
-        var run = ServerHost.RunAsync(
-            new LogFile("server", folder, 1, TimeProvider.System),
-            server => addTools(server.WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())));
-        using var answers = new StreamReader(output.Reader.AsStream());
-        var results = new List<JsonNode>();
-        try
-        {
-            foreach (var message in messages)
-            {
-                await input.Writer.WriteAsync(Encoding.UTF8.GetBytes(message + "\n"), token);
-                if (JsonNode.Parse(message)!["id"] is not null)
-                {
-                    var answer = await answers.ReadLineAsync(token);
-                    results.Add(JsonNode.Parse(answer!)!["result"] ?? throw new InvalidOperationException(answer));
-                }
-            }
-        }
-        finally
-        {
-            // Before Dispose deletes the folder of the server's log.
-            await input.Writer.CompleteAsync();
-            await run.WaitAsync(token);
-        }
-
-        return results;
-    }
 
     private static class SampleTools
     {
