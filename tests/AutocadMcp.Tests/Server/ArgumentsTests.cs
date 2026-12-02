@@ -13,11 +13,6 @@ public sealed class ArgumentsTests : IDisposable
 {
     private const int LimitMs = 60_000;
 
-    private const string Initialize =
-        """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""";
-
-    private const string Initialized = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
-
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
     public void Dispose() => Directory.Delete(folder, recursive: true);
@@ -163,8 +158,8 @@ public sealed class ArgumentsTests : IDisposable
             folder,
             server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
             [
-                Initialize,
-                Initialized,
+                ServerExchange.Initialize,
+                ServerExchange.Initialized,
                 """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"draw","arguments":{"radius":-2,"layer":"0","colour":1}}}""",
                 """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"draw"}}""",
             ],
@@ -187,8 +182,8 @@ public sealed class ArgumentsTests : IDisposable
             folder,
             server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
             [
-                Initialize,
-                Initialized,
+                ServerExchange.Initialize,
+                ServerExchange.Initialized,
                 """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"draw","arguments":{"radius":2.5,"layer":"0"}}}""",
             ],
             TestContext.Current.CancellationToken);
@@ -207,8 +202,8 @@ public sealed class ArgumentsTests : IDisposable
             folder,
             server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Count), tools)]),
             [
-                Initialize,
-                Initialized,
+                ServerExchange.Initialize,
+                ServerExchange.Initialized,
                 """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count","arguments":{"drawing":"a.dwg"}}}""",
                 """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"count","arguments":{}}}""",
             ],
