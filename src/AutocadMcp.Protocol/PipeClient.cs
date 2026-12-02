@@ -21,10 +21,11 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
     // a timeout (like "busy"), so this gives it time to arrive.
     private static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(1);
 
-    // The lock for the three fields below it.
+    // The lock for the four fields below it.
     private readonly object gate = new();
     private Task<ClientConnection>? connecting;
     private ClientConnection? opened;
+    private Task reading = Task.CompletedTask;
     private bool stopped;
 
     private readonly CancellationTokenSource stopping = new();
@@ -81,7 +82,10 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
         }
     }
 
-    /// <summary>Closes the connection. Pending requests get <see cref="ErrorCode.ConnectionLost"/>.</summary>
+    /// <summary>
+    /// Closes the connection. Pending requests get <see cref="ErrorCode.ConnectionLost"/>.
+    /// Nothing is logged after this returns.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         Task? last;
@@ -105,6 +109,9 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
         if (opened is not null)
         {
             await opened.DisposeAsync().ConfigureAwait(false);
+
+            // Its reading side then logs that the connection closed.
+            await reading.ConfigureAwait(false);
         }
 
         stopping.Dispose();
@@ -135,10 +142,11 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
             var connection = new ClientConnection(pipeName, log);
             await connection.OpenAsync(hello, stopping.Token).ConfigureAwait(false);
             log($"Connected to {pipeName}.");
-            _ = connection.RunAsync();
+            var run = connection.RunAsync();
             lock (gate)
             {
                 opened = connection;
+                reading = run;
             }
 
             return connection;

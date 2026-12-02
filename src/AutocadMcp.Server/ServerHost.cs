@@ -1,4 +1,5 @@
 using System.Reflection;
+using AutocadMcp.Protocol;
 using AutocadMcp.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,17 +19,32 @@ internal static class ServerHost
     /// Adds the transport, and test tools in tests. Add the real tools in this method instead, so
     /// that the catalogue tests check them.
     /// </param>
-    public static async Task RunAsync(LogFile log, Action<IMcpServerBuilder> configure)
+    /// <param name="findAutocad">
+    /// Gives the name of the plugin's pipe. By default, the current user's AutoCAD, chosen with
+    /// AUTOCAD_MCP_PID if several are running.
+    /// </param>
+    public static async Task RunAsync(LogFile log, Action<IMcpServerBuilder> configure, Func<string>? findAutocad = null)
     {
         var version = typeof(ServerHost).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+        // Without the commit that .NET adds after the "+".
+        var shortVersion = version.Split('+')[0];
         log.DeleteOldFiles();
         log.Write($"Server {version}, .NET {Environment.Version}.");
+
+        // Only connects for the first call that needs AutoCAD. Closed when the server stops, so
+        // that the plugin knows at once.
+        await using var autocad = new PipeClient(
+            findAutocad ?? FindAutocad,
+            new Hello { ProtocolVersion = Handshake.ProtocolVersion, ClientName = "autocad-mcp-server", ClientVersion = shortVersion },
+            log.Write);
 
         // Not CreateApplicationBuilder: it reads appsettings.json in the current folder, which
         // can be the user's project. That file could change the server's settings.
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = StopTimeLimit);
+        builder.Services.AddSingleton(autocad);
 
         // Never below Information: at Trace, the SDK logs whole messages, with drawing content.
         // Only MCP messages go to stdout, so the console log goes to stderr.
@@ -39,8 +55,7 @@ internal static class ServerHost
 
         configure(builder.Services.AddMcpServer(options =>
         {
-            // Without the commit that .NET adds after the "+".
-            options.ServerInfo = new Implementation { Name = "autocad-mcp", Version = version.Split('+')[0] };
+            options.ServerInfo = new Implementation { Name = "autocad-mcp", Version = shortVersion };
             options.ServerInstructions = ToolCatalogue.Instructions;
 
             // Otherwise, tools/list is an error until there is a tool (TOOL-01).
@@ -68,4 +83,9 @@ internal static class ServerHost
         await host.WaitForShutdownAsync();
         log.Write("Stopped.");
     }
+
+    // AutoCAD 2026 only runs on Windows. Elsewhere, the server still runs, for its tests.
+    private static string FindAutocad() => OperatingSystem.IsWindows()
+        ? PipeNames.Find()
+        : throw new ProtocolException(ErrorCode.NotReady, "AutoCAD 2026 only runs on Windows.");
 }

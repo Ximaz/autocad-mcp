@@ -1,0 +1,239 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AutocadMcp.Protocol;
+using AutocadMcp.Server;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Server;
+using Xunit;
+
+namespace AutocadMcp.Tests.Server;
+
+public sealed class AutocadTests : IAsyncDisposable
+{
+    private const int LimitMs = 60_000;
+    private const string Answer = """{"a":1}""";
+    private const string NotRunning =
+        "AutoCAD is not running, or the autocad-mcp plugin is not loaded. Start AutoCAD 2026 and try again.";
+
+    private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
+    private readonly string pipeName = $"amcp-{Guid.NewGuid():N}";
+    private readonly List<IAsyncDisposable> started = [];
+    private readonly ConcurrentQueue<string> hostLog = new();
+    private NamedPipeServerStream? extraPipe;
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var item in Enumerable.Reverse(started))
+        {
+            await item.DisposeAsync();
+        }
+
+        if (extraPipe is not null)
+        {
+            await extraPipe.DisposeAsync();
+        }
+
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task The_server_starts_without_AutoCAD_and_connects_once_it_has_started()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var searches = 0;
+        var running = false;
+        string Find()
+        {
+            Interlocked.Increment(ref searches);
+            return Volatile.Read(ref running) ? pipeName : throw new ProtocolException(ErrorCode.NotReady, NotRunning);
+        }
+
+        await using var server = await StartServerAsync(Find, token);
+        Assert.Equal(0, searches);
+
+        Assert.Equal(NotRunning + " Only the user can fix this, so tell them.", Text(await server.SendAsync(Call(2, "echo"), token)));
+
+        StartPlugin(PipeHostTests.Ack);
+        Volatile.Write(ref running, true);
+        Assert.Equal(Answer, Text(await server.SendAsync(Call(3, "echo"), token)));
+
+        // The connection is kept: no new search.
+        var before = searches;
+        Assert.Equal(Answer, Text(await server.SendAsync(Call(4, "echo"), token)));
+        Assert.Equal(before, searches);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_version_mismatch_gives_both_versions()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(PipeHostTests.Ack with { ProtocolVersion = Handshake.ProtocolVersion + 1 });
+        await using var server = await StartServerAsync(() => pipeName, token);
+
+        Assert.Equal(
+            $"The server uses protocol version {Handshake.ProtocolVersion}, but the AutoCAD plugin uses version "
+            + $"{Handshake.ProtocolVersion + 1}. Install both from the same release. Only the user can fix this, so tell them.",
+            Text(await server.SendAsync(Call(2, "echo"), token)));
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_method_that_the_plugin_doesnt_have_means_that_it_is_older()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(PipeHostTests.Ack);
+        await using var server = await StartServerAsync(() => pipeName, token);
+
+        var result = await server.SendAsync(Call(2, "draw"), token);
+
+        Assert.Equal(
+            "The AutoCAD plugin is older than this server. Ask the user to install both from the same release.",
+            Text(result));
+        Assert.Equal("unknown_method", result!["_meta"]?[ToolErrors.MetaKey]?["code"]?.GetValue<string>());
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_cancelled_call_cancels_the_request_in_the_plugin_and_has_no_result()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartPlugin(PipeHostTests.Ack, async (request, cancel, _) =>
+        {
+            received.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancel);
+            }
+            finally
+            {
+                cancelled.TrySetResult();
+            }
+
+            return PipeHostTests.Echo(request);
+        });
+        var server = await StartServerAsync(() => pipeName, token);
+        await using (server)
+        {
+            await server.WriteAsync(Call(2, "echo"), token);
+            await received.Task.WaitAsync(token);
+
+            // At once, not when the call's 10 s are over.
+            await server.WriteAsync("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}""", token);
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+
+            Assert.Empty(await server.StopAsync(token));
+        }
+
+        Assert.DoesNotContain("run failed", server.ReadLog(), StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task After_a_lost_connection_the_request_is_never_sent_again()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var first = NewPluginPipe();
+        await using var server = await StartServerAsync(() => pipeName, token);
+        var call = server.SendAsync(Call(2, "echo"), token);
+
+        // The plugin gets the request, then the connection is lost before it answers.
+        await using (var connection = await AcceptAsync(first, token))
+        {
+            Assert.IsType<Request>(await connection.ReadAsync(token));
+        }
+
+        var second = NewPluginPipe();
+        var again = second.WaitForConnectionAsync(token);
+
+        Assert.Equal(
+            "The connection to AutoCAD was lost. The request may still have run. "
+            + "Check the drawing before trying again, so that nothing is done twice.",
+            Text(await call));
+        Assert.False(again.IsCompleted);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task When_the_server_stops_it_closes_its_connection_to_AutoCAD()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var pipe = NewPluginPipe();
+        var server = await StartServerAsync(() => pipeName, token);
+        try
+        {
+            var call = server.SendAsync(Call(2, "echo"), token);
+            await using var connection = await AcceptAsync(pipe, token);
+            var request = Assert.IsType<Request>(await connection.ReadAsync(token));
+            Assert.Equal(10_000, request.TimeoutMs);
+            await connection.WriteAsync(PipeHostTests.Echo(request), token);
+            Assert.Equal(Answer, Text(await call));
+
+            await server.DisposeAsync();
+
+            Assert.Null(await connection.ReadAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token));
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
+    }
+
+    private static string Call(int id, string method) =>
+        $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"run","arguments":{"method":"{{{{method}}}}"}}}""";
+
+    private static string Text(JsonNode? result) => result!["content"]![0]!["text"]!.GetValue<string>();
+
+    private static async Task<MessageConnection> AcceptAsync(NamedPipeServerStream pipe, CancellationToken token)
+    {
+        await pipe.WaitForConnectionAsync(token);
+        var connection = new MessageConnection(pipe);
+        await Handshake.AcceptAsync(connection, PipeHostTests.Ack, token);
+        return connection;
+    }
+
+    // Like the real plugin, which refuses unknown methods before doing anything.
+    private static Task<Response> Plugin(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
+        Task.FromResult(
+            request.Method == "echo"
+                ? PipeHostTests.Echo(request)
+                : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
+
+    private async Task<ServerExchange> StartServerAsync(Func<string> findAutocad, CancellationToken token)
+    {
+        var server = new ServerExchange(
+            folder,
+            builder => builder.WithTools([ServerExchange.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
+            findAutocad);
+        await server.SendAsync(ServerExchange.Initialize, token);
+        await server.SendAsync(ServerExchange.Initialized, token);
+        return server;
+    }
+
+    private void StartPlugin(
+        HelloAck ack, Func<Request, CancellationToken, IProgress<Progress>, Task<Response>>? handler = null)
+    {
+        extraPipe ??= PipeHostTests.OpenExtraPipe(pipeName);
+        var host = new PipeHost(pipeName, ack, handler ?? Plugin, hostLog.Enqueue);
+        host.Start();
+        started.Add(host);
+    }
+
+    private NamedPipeServerStream NewPluginPipe()
+    {
+        var pipe = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        started.Add(pipe);
+        return pipe;
+    }
+
+    private static class PluginTools
+    {
+        [McpServerTool(Name = "run")]
+        public static async Task<string> Run(McpServer server, string method, CancellationToken cancellationToken) =>
+            (await Autocad.RunAsync(server, method, JsonElement.Parse(Answer), 10_000, cancellationToken)).GetRawText();
+    }
+}
