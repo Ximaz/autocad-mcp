@@ -644,6 +644,11 @@ public sealed class PipeClientTests : IDisposable
 
         await client.DisposeAsync();
 
+        // Its last line is already written: a log file can be closed after this.
+        Assert.Contains(
+            clientLog,
+            line => line.StartsWith("Lost the connection to AutoCAD", StringComparison.Ordinal)
+                || line == "AutoCAD closed the connection.");
         AssertError(ErrorCode.ConnectionLost, await pending);
         await cancelled.Task.WaitAsync(token);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => SendAsync(client, 2, token));
