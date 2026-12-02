@@ -1,0 +1,59 @@
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace AutocadMcp.Server;
+
+/// <summary>What clients learn before they use the tools.</summary>
+/// <remarks>
+/// The tool list never changes while the server runs. Read-only mode (SEC-02) is fixed at startup.
+/// </remarks>
+internal static class ToolCatalogue
+{
+    /// <summary>A short first version. LLM-02 improves it, within the 4,000-token budget.</summary>
+    public const string Instructions =
+        "Tools for the drawing that is open in AutoCAD on this computer. AutoCAD must be running, "
+        + "with the autocad-mcp plugin loaded. When a tool fails, do what its message says.";
+
+    // Not longer: a client that keeps the list between two server versions could use an old one.
+    private static readonly TimeSpan CacheTime = TimeSpan.FromHours(1);
+
+    /// <summary>Sorts the tools by name, and lets clients cache the list.</summary>
+    public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> List(
+        McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) => async (request, cancellationToken) =>
+    {
+        var result = await next(request, cancellationToken);
+
+        // .NET doesn't promise any order for a class's methods.
+        result.Tools = [.. result.Tools.OrderBy(tool => tool.Name, StringComparer.Ordinal)];
+
+        // These fields are new in 2026-07-28, and older clients can refuse them. Versions are
+        // dates, so they compare as text. The SDK has the same test, but it isn't public.
+        var version = request.JsonRpcRequest.Context?.ProtocolVersion ?? request.Server.NegotiatedProtocolVersion;
+        if (string.CompareOrdinal(version, "2026-07-28") >= 0)
+        {
+            result.TimeToLive = CacheTime;
+            result.CacheScope = CacheScope.Public;
+        }
+
+        return result;
+    };
+
+    /// <summary>Tells clients that the tool list never changes.</summary>
+    /// <remarks>
+    /// SDK 2.4.0 always says listChanged: true once there are tools, and has no option for it.
+    /// OpenCode would then keep one more request open on each connection, waiting for changes.
+    /// </remarks>
+    public static McpMessageHandler NeverChanges(McpMessageHandler next) => (context, cancellationToken) =>
+    {
+        // Only the answers to initialize and server/discover have capabilities.
+        if (context.JsonRpcMessage is JsonRpcResponse { Result: JsonObject result }
+            && result["capabilities"] is JsonObject capabilities
+            && capabilities["tools"] is JsonObject tools)
+        {
+            tools["listChanged"] = false;
+        }
+
+        return next(context, cancellationToken);
+    };
+}

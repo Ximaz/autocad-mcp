@@ -14,7 +14,10 @@ internal static class ServerHost
     private static readonly TimeSpan StopTimeLimit = TimeSpan.FromSeconds(1);
 
     /// <param name="log">The server's log file.</param>
-    /// <param name="configure">Adds the transport and the tools.</param>
+    /// <param name="configure">
+    /// Adds the transport, and test tools in tests. Add the real tools in this method instead, so
+    /// that the catalogue tests check them.
+    /// </param>
     public static async Task RunAsync(LogFile log, Action<IMcpServerBuilder> configure)
     {
         var version = typeof(ServerHost).Assembly
@@ -38,10 +41,15 @@ internal static class ServerHost
         {
             // Without the commit that .NET adds after the "+".
             options.ServerInfo = new Implementation { Name = "autocad-mcp", Version = version.Split('+')[0] };
+            options.ServerInstructions = ToolCatalogue.Instructions;
 
             // Otherwise, tools/list is an error until there is a tool (TOOL-01).
             options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
-        }).WithRequestFilters(filters => filters.AddCallToolFilter(next => ToolErrors.Filter(log, next))));
+        })
+        .WithRequestFilters(filters => filters
+            .AddCallToolFilter(next => ToolErrors.Filter(log, next))
+            .AddListToolsFilter(ToolCatalogue.List))
+        .WithMessageFilters(filters => filters.AddOutgoingFilter(ToolCatalogue.NeverChanges)));
 
         // Never disposed: that would wait for a tool that ignores its cancellation, even after
         // the time limit. The process is about to exit anyway.
