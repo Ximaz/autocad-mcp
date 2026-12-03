@@ -80,6 +80,7 @@ public sealed class PipeHost(
             }
             catch (Exception e) when (!stopping.IsCancellationRequested)
             {
+                // With the message: HostConnection catches its own errors, so this is the pipe's.
                 log($"Could not accept a client on {pipeName}: {e.GetType().Name}: {e.Message}");
                 await Task.Delay(RetryDelay, stopping.Token)
                     .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

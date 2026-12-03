@@ -195,8 +195,23 @@ public sealed class ToolErrorsTests : IDisposable
         Assert.Empty(await server.StopAsync(TestContext.Current.CancellationToken));
         var log = server.ReadLog();
         Assert.Contains("bug failed: System.InvalidOperationException", log, StringComparison.Ordinal);
-        Assert.Contains("bug failed: System.FormatException", log, StringComparison.Ordinal);
+        Assert.Contains(" ---> System.FormatException", log, StringComparison.Ordinal);
         Assert.Contains($"at {typeof(FailingTools).FullName!.Replace('+', '.')}.Inner()", log, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task The_sdks_own_exceptions_are_logged_without_their_messages()
+    {
+        await using var server = new TestServer(folder);
+
+        // The filter lets it through, and the SDK logs it, like an unknown tool's error.
+        var answer = await server.CallAsync(2, "protocol", TestContext.Current.CancellationToken);
+
+        Assert.Equal(Secret, answer.GetProperty("error").GetProperty("message").GetString());
+        Assert.Empty(await server.StopAsync(TestContext.Current.CancellationToken));
+        var log = server.ReadLog();
+        Assert.Contains("ModelContextProtocol.McpProtocolException" + Environment.NewLine, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, log, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -343,6 +358,9 @@ public sealed class ToolErrorsTests : IDisposable
 
         [McpServerTool(Name = "sdk")]
         public static string Sdk() => throw new McpException(Secret);
+
+        [McpServerTool(Name = "protocol")]
+        public static string Protocol() => throw new McpProtocolException(Secret, McpErrorCode.InvalidParams);
 
         // It wasn't cancelled, so this is an error.
         [McpServerTool(Name = "stop")]

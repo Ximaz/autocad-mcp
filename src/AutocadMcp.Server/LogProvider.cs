@@ -1,19 +1,20 @@
-using AutocadMcp.Shared;
+using AutocadMcp.Protocol;
 using Microsoft.Extensions.Logging;
 
 namespace AutocadMcp.Server;
 
-/// <summary>Writes .NET's log entries to a log file.</summary>
-internal sealed class LogFileProvider(LogFile file) : ILoggerProvider
+/// <summary>Writes .NET's log entries as text, without the messages of their exceptions.</summary>
+/// <param name="write">Gets each entry. Several threads can call it at once.</param>
+internal sealed class LogProvider(Action<string> write) : ILoggerProvider
 {
-    public ILogger CreateLogger(string categoryName) => new Logger(file, categoryName);
+    public ILogger CreateLogger(string categoryName) => new Logger(write, categoryName);
 
     public void Dispose()
     {
         // Each entry is written at once, so there is nothing to finish.
     }
 
-    private sealed class Logger(LogFile file, string category) : ILogger
+    private sealed class Logger(Action<string> write, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -29,7 +30,7 @@ internal sealed class LogFileProvider(LogFile file) : ILoggerProvider
             Func<TState, Exception?, string> formatter)
         {
             var text = $"{logLevel} {category}: {formatter(state, exception)}";
-            file.Write(exception is null ? text : $"{text}{Environment.NewLine}{exception}");
+            write(exception is null ? text : $"{text}{Environment.NewLine}{ExceptionText.ForLog(exception)}");
         }
     }
 }

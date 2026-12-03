@@ -149,6 +149,19 @@ public sealed class DispatcherTests
     }
 
     [Fact(Timeout = LimitMs)]
+    public async Task The_answer_has_the_message_of_a_failed_handler_but_the_log_does_not()
+    {
+        Add("fails", (_, _) => ExceptionTextTests.Throw<Response?>());
+
+        var answer = RunAsync(NewRequest("fails"), TestContext.Current.CancellationToken);
+        queue.RunNext();
+
+        Assert.Equal("InvalidOperationException: SECRET", (await answer).Error?.Message);
+        Assert.StartsWith("Request 7 (fails) failed: ", Assert.Single(log), StringComparison.Ordinal);
+        ExceptionTextTests.AssertLogged(log[0]);
+    }
+
+    [Fact(Timeout = LimitMs)]
     public async Task An_exception_while_the_params_are_read_is_a_failure()
     {
         Add("test", (_, context) => Done(context));
@@ -156,7 +169,8 @@ public sealed class DispatcherTests
         var answer = await RunAsync(NewRequest("test", """{"name":"throw"}"""), TestContext.Current.CancellationToken);
 
         Assert.Equal(ErrorCode.HandlerFailed, answer.Error?.Code);
-        Assert.Equal("InvalidOperationException: Not a JSON error.", answer.Error?.Message);
+        Assert.Equal("InvalidOperationException: SECRET", answer.Error?.Message);
+        ExceptionTextTests.AssertLogged(Assert.Single(log));
     }
 
     [Theory(Timeout = LimitMs)]
@@ -412,7 +426,7 @@ public sealed class DispatcherTests
 
             if (Name == "throw")
             {
-                throw new InvalidOperationException("Not a JSON error.");
+                ExceptionTextTests.Throw<object>();
             }
         }
     }

@@ -36,7 +36,7 @@ internal sealed class HostConnection(
         {
             log(stopping.IsCancellationRequested
                 ? "Closed a connection: the host is stopping."
-                : $"Closed a connection: {e.GetType().Name}: {e.Message}");
+                : $"Closed a connection: {ExceptionText.ForLog(e)}");
         }
 
         await CloseAsync().ConfigureAwait(false);
@@ -65,7 +65,7 @@ internal sealed class HostConnection(
             }
             catch (JsonException e)
             {
-                log($"Ignored an invalid message: {e.Message}");
+                log($"Ignored an invalid message: {ExceptionText.ForLog(e)}");
             }
         }
     }
@@ -128,7 +128,7 @@ internal sealed class HostConnection(
         }
         catch (Exception e)
         {
-            log($"Request {request.Id} failed: {e}");
+            log($"Request {request.Id} failed: {ExceptionText.ForLog(e)}");
             response = Response.Failure(request.Id, ErrorCode.HandlerFailed, $"{e.GetType().Name}: {e.Message}");
         }
 
@@ -147,7 +147,7 @@ internal sealed class HostConnection(
         catch (Exception e)
         {
             // Too large, or it can't be written as JSON. If the connection is closed, this also fails.
-            log($"Could not send the answer to request {request.Id}: {e.GetType().Name}: {e.Message}");
+            log($"Could not send the answer to request {request.Id}: {ExceptionText.ForLog(e)}");
             var code = e is ProtocolException known ? known.Code : ErrorCode.HandlerFailed;
             await TrySendAsync(Response.Failure(request.Id, code, $"{e.GetType().Name}: {e.Message}")).ConfigureAwait(false);
         }
@@ -162,7 +162,7 @@ internal sealed class HostConnection(
         }
         catch (Exception e)
         {
-            log($"Could not send {message.GetType().Name}: {e.GetType().Name}: {e.Message}");
+            log($"Could not send {message.GetType().Name}: {ExceptionText.ForLog(e)}");
         }
     }
 

@@ -63,7 +63,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
         catch (Exception e)
         {
-            log($"Lost the connection to AutoCAD: {e.GetType().Name}: {e.Message}");
+            log($"Lost the connection to AutoCAD: {ExceptionText.ForLog(e)}");
         }
 
         KeyValuePair<long, (TaskCompletionSource<Response> Answer, IProgress<Progress>? Progress)>[] unanswered;

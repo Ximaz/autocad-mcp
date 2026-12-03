@@ -105,10 +105,7 @@ internal static partial class ToolErrors
             catch (Exception e) when (e is not McpProtocolException
                 && !(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
-                for (var error = e; error is not null; error = error.InnerException)
-                {
-                    log.Write($"{request.Params?.Name} failed: {error.GetType()}{Environment.NewLine}{error.StackTrace}");
-                }
+                log.Write($"{request.Params?.Name} failed: {ExceptionText.ForLog(e)}");
 
                 return ToResult(InternalError, "Unexpected error.", null);
             }

@@ -47,11 +47,12 @@ internal static class ServerHost
         builder.Services.AddSingleton(autocad);
 
         // Never below Information: at Trace, the SDK logs whole messages, with drawing content.
-        // Only MCP messages go to stdout, so the console log goes to stderr.
-        builder.Logging
-            .SetMinimumLevel(LogLevel.Information)
-            .AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace)
-            .Services.AddSingleton<ILoggerProvider>(_ => new LogFileProvider(log));
+        // Only MCP messages go to stdout, so the console log goes to stderr. Clients can keep it in
+        // their own logs: OpenCode does.
+        builder.Logging.SetMinimumLevel(LogLevel.Information);
+        builder.Services
+            .AddSingleton<ILoggerProvider>(_ => new LogProvider(log.Write))
+            .AddSingleton<ILoggerProvider>(_ => new LogProvider(Console.Error.WriteLine));
 
         configure(builder.Services.AddMcpServer(options =>
         {
