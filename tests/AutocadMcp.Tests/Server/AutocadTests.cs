@@ -171,6 +171,9 @@ public sealed class AutocadTests : IAsyncDisposable
             await server.DisposeAsync();
 
             Assert.Null(await connection.ReadAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token));
+
+            // Closing the connection is logged too, before the end.
+            Assert.EndsWith(" Stopped.", server.ReadLog().TrimEnd(), StringComparison.Ordinal);
         }
         finally
         {
@@ -202,7 +205,7 @@ public sealed class AutocadTests : IAsyncDisposable
     {
         var server = new ServerExchange(
             folder,
-            builder => builder.WithTools([ServerExchange.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
+            builder => builder.WithTools([ToolCatalogue.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
             findAutocad);
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);

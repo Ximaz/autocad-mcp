@@ -16,8 +16,8 @@ internal static class ServerHost
 
     /// <param name="log">The server's log file.</param>
     /// <param name="configure">
-    /// Adds the transport, and test tools in tests. Add the real tools in this method instead, so
-    /// that the catalogue tests check them.
+    /// Adds the transport, and test tools in tests. The real tools are in
+    /// <see cref="ToolCatalogue.Tools"/>, so that the catalogue tests check them.
     /// </param>
     /// <param name="findAutocad">
     /// Gives the name of the plugin's pipe. By default, the current user's AutoCAD, chosen with
@@ -57,10 +57,8 @@ internal static class ServerHost
         {
             options.ServerInfo = new Implementation { Name = "autocad-mcp", Version = shortVersion };
             options.ServerInstructions = ToolCatalogue.Instructions;
-
-            // Otherwise, tools/list is an error until there is a tool (TOOL-01).
-            options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
         })
+        .WithTools(ToolCatalogue.Tools)
         .WithRequestFilters(filters => filters
             .AddCallToolFilter(next => ToolErrors.Filter(log, next))
 
@@ -81,6 +79,9 @@ internal static class ServerHost
             _ => lifetime.StopApplication(), TaskScheduler.Default);
 
         await host.WaitForShutdownAsync();
+
+        // Before "Stopped.", which must be the last line: closing the connection is logged too.
+        await autocad.DisposeAsync();
         log.Write("Stopped.");
     }
 

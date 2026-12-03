@@ -1,4 +1,8 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -17,6 +21,29 @@ internal static class ToolCatalogue
 
     // Not longer: a client that keeps the list between two server versions could use an old one.
     private static readonly TimeSpan CacheTime = TimeSpan.FromHours(1);
+
+    // WithTools<T> has no option to disallow other properties, so tools are made one by one.
+    private static readonly McpServerToolCreateOptions Options = new()
+    {
+        SchemaCreateOptions = new AIJsonSchemaCreateOptions
+        {
+            TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
+        },
+
+        // The model reads the results as JSON text. By default, accented letters and "+" would be
+        // written as \u00E9 and \u002B. Only what JSON requires is escaped: the text is never put in HTML.
+        SerializerOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        },
+    };
+
+    /// <summary>All the tools.</summary>
+    public static IEnumerable<McpServerTool> Tools => [Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo))];
+
+    /// <summary>A tool made from a method of the type, on the target if it isn't static.</summary>
+    public static McpServerTool Tool(Type type, string method, object? target = null) =>
+        McpServerTool.Create(type.GetMethod(method)!, target, Options);
 
     /// <summary>Sorts the tools by name, and lets clients cache the list.</summary>
     public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> List(
