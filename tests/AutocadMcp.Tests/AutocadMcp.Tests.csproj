@@ -27,6 +27,8 @@
     <Compile Include="..\..\src\AutocadMcp.Plugin\Logic\**\*.cs" LinkBase="PluginLogic" />
     <!-- Also compiled into the server, which net10.0 already references. -->
     <Compile Include="..\..\src\Shared\**\*.cs" LinkBase="Shared" Condition="'$(TargetFramework)' != 'net10.0'" />
+    <!-- The bundle's description (PKG-01), as it is in the repo. -->
+    <None Include="..\..\src\AutocadMcp.Plugin\PackageContents.xml" Link="PackageContents.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

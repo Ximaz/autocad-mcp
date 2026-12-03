@@ -17,4 +17,10 @@
     <PackageReference Include="AutoCAD.NET.Core" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- For the bundle (PKG-01): CI-02 puts it at the bundle's root. -->
+  <Target Name="WritePackageContents" AfterTargets="Build">
+    <Copy SourceFiles="PackageContents.xml" DestinationFolder="$(OutDir)" />
+    <XmlPoke XmlInputPath="$(OutDir)PackageContents.xml" Query="/ApplicationPackage/@AppVersion" Value="$(Version)" />
+  </Target>
+
 </Project>
