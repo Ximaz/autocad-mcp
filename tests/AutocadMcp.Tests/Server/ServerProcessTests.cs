@@ -1,16 +1,27 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using AutocadMcp.Protocol;
+using AutocadMcp.Server;
+using ModelContextProtocol.Client;
 using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-/// <summary>Starts the real server and talks to it like a client. TST-02 adds a fake AutoCAD.</summary>
-public sealed class ServerProcessTests : IDisposable
+/// <summary>
+/// Starts the real server and talks to it like a client. The fake AutoCAD is the real pipe host
+/// with scripted answers, and the server finds it by the real search.
+/// </summary>
+public sealed class ServerProcessTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
     private const string Secret = "SECRET";
+    private const string WindowsOnly = "AutoCAD's pipes are only searched for on Windows.";
 
     private const string ModernParams =
         """
@@ -23,13 +34,155 @@ public sealed class ServerProcessTests : IDisposable
     private readonly string startFolder;
     private readonly string logs;
 
+    // Not a real process: the server only uses it to find the pipe. Each test has its own.
+    private readonly int autocadId = RandomNumberGenerator.GetInt32(1_000_000_000, int.MaxValue);
+    private PipeHost? plugin;
+
     public ServerProcessTests()
     {
         startFolder = Directory.CreateDirectory(Path.Combine(parent, "project")).FullName;
         logs = Path.Combine(parent, "logs");
     }
 
-    public void Dispose() => Directory.Delete(parent, recursive: true);
+    public async ValueTask DisposeAsync()
+    {
+        if (plugin is not null)
+        {
+            await plugin.DisposeAsync();
+        }
+
+        Directory.Delete(parent, recursive: true);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task The_SDKs_client_discovers_the_server_without_initialize_and_lists_its_tools()
+    {
+        var options = new StdioClientTransportOptions
+        {
+            Command = ServerPath,
+            WorkingDirectory = startFolder,
+            EnvironmentVariables = new Dictionary<string, string?>(),
+        };
+        SetVariables(options.EnvironmentVariables, []);
+        await using var client = await McpClient.CreateAsync(
+            new StdioClientTransport(options), cancellationToken: TestContext.Current.CancellationToken);
+
+        // Only server/discover gives this version: initialize can't.
+        Assert.Equal("2026-07-28", client.NegotiatedProtocolVersion);
+        Assert.Equal("autocad-mcp", client.ServerInfo?.Name);
+        var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("get_drawing_info", Assert.Single(tools).Name);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task get_drawing_info_finds_AutoCAD_and_gives_its_answer()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(PipeHostTests.Ack, Plugin);
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+
+        var result = await CallAsync(server, 2, token);
+
+        Assert.False(result.TryGetProperty("isError", out _));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(DrawingInfoTests.Samples["saved"].Json),
+            JsonNode.Parse(result.GetProperty("structuredContent").GetRawText())));
+
+        // While it is connected to AutoCAD.
+        await CloseAsync(server, token);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task The_server_connects_to_an_AutoCAD_started_after_it()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+
+        Assert.Equal("not_ready", Code(await CallAsync(server, 2, token)));
+        StartPlugin(PipeHostTests.Ack, Plugin);
+        Assert.False((await CallAsync(server, 3, token)).TryGetProperty("isError", out _));
+
+        await CloseAsync(server, token);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task An_AutoCAD_plugin_with_another_protocol_version_is_refused()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(PipeHostTests.Ack with { ProtocolVersion = Handshake.ProtocolVersion + 1 }, Plugin);
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+
+        var result = await CallAsync(server, 2, token);
+
+        Assert.Equal("version_mismatch", Code(result));
+        Assert.Equal(
+            $"The server uses protocol version {Handshake.ProtocolVersion}, but the AutoCAD plugin uses version "
+            + $"{Handshake.ProtocolVersion + 1}. Install both from the same release. Only the user can fix this, so tell them.",
+            Text(result));
+        await CloseAsync(server, token);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task An_AutoCAD_plugin_without_the_tools_method_is_older()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(
+            PipeHostTests.Ack,
+            (request, _, _) => Task.FromResult(
+                Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}")));
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+
+        var result = await CallAsync(server, 2, token);
+
+        Assert.Equal("unknown_method", Code(result));
+        Assert.Equal(
+            "The AutoCAD plugin is older than this server. Ask the user to install both from the same release.",
+            Text(result));
+        await CloseAsync(server, token);
+    }
+
+    // Alone, because the other tests' fake AutoCADs would be found. A real one would be too.
+    [Fact(Timeout = LimitMs, DisableParallelization = true)]
+    public async Task Without_AutoCAD_a_call_says_so()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, null));
+
+        var result = await CallAsync(server, 2, token);
+
+        Assert.Equal("not_ready", Code(result));
+        Assert.Equal(
+            (OperatingSystem.IsWindows()
+                ? "AutoCAD is not running, or the autocad-mcp plugin is not loaded. Start AutoCAD 2026 and try again."
+                : "AutoCAD 2026 only runs on Windows.")
+            + " Only the user can fix this, so tell them.",
+            Text(result));
+        await CloseAsync(server, token);
+    }
 
     [Fact(Timeout = LimitMs)]
     public async Task A_modern_client_discovers_the_server_and_lists_its_tools()
@@ -120,6 +273,11 @@ public sealed class ServerProcessTests : IDisposable
         Assert.Equal(0, server.ExitCode);
     }
 
+    private static string ServerPath =>
+        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AutocadMcp.Server.exe" : "AutocadMcp.Server");
+
+    private string AutocadId => autocadId.ToString(CultureInfo.InvariantCulture);
+
     private static string Initialize =>
         """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""";
 
@@ -154,6 +312,30 @@ public sealed class ServerProcessTests : IDisposable
         }
     }
 
+    private static Task<JsonElement> CallAsync(Process server, int id, CancellationToken cancellationToken) =>
+        AskAsync(
+            server,
+            id,
+            $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"get_drawing_info","arguments":{}}}""",
+            cancellationToken);
+
+    private static string? Text(JsonElement result) => result.GetProperty("content")[0].GetProperty("text").GetString();
+
+    private static string? Code(JsonElement result) =>
+        result.GetProperty("_meta").GetProperty(ToolErrors.MetaKey).GetProperty("code").GetString();
+
+    // Like the real plugin with a drawing open.
+    private static Task<Response> Plugin(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
+        Task.FromResult(
+            request.Method == DrawingInfo.Method
+                ? new Response
+                {
+                    Id = request.Id,
+                    Result = JsonSerializer.SerializeToElement(
+                        DrawingInfoTests.Samples["saved"].Info, ProtocolJsonContext.Default.DrawingInfo),
+                }
+                : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
+
     private static async Task CloseAsync(Process server, CancellationToken cancellationToken)
     {
         var time = Stopwatch.StartNew();
@@ -168,10 +350,19 @@ public sealed class ServerProcessTests : IDisposable
         }
     }
 
-    private Process Start(params (string Name, string Value)[] variables)
+    /// <summary>Starts the server, then connects like a 2025 client.</summary>
+    private async Task<Process> StartLegacyAsync(CancellationToken token, params (string Name, string? Value)[] variables)
     {
-        var start = new ProcessStartInfo(
-            Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AutocadMcp.Server.exe" : "AutocadMcp.Server"))
+        var server = Start(variables);
+        await AskAsync(server, 1, Initialize, token);
+        await server.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        return server;
+    }
+
+    /// <param name="variables">Set for the server, or removed if null.</param>
+    private Process Start(params (string Name, string? Value)[] variables)
+    {
+        var start = new ProcessStartInfo(ServerPath)
         {
             WorkingDirectory = startFolder,
             RedirectStandardInput = true,
@@ -179,21 +370,40 @@ public sealed class ServerProcessTests : IDisposable
             RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         };
-        start.Environment["AUTOCAD_MCP_LOG_DIR"] = logs;
+        SetVariables(start.Environment, variables);
+        return Process.Start(start)!;
+    }
+
+    private void SetVariables(IDictionary<string, string?> environment, (string Name, string? Value)[] variables)
+    {
+        environment["AUTOCAD_MCP_LOG_DIR"] = logs;
 
         // The same .NET as the tests, which can be newer than .NET 10 outside CI.
-        start.Environment["DOTNET_ROOT"] = Path.GetFullPath(
+        environment["DOTNET_ROOT"] = Path.GetFullPath(
             Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
         if (Environment.Version.Major != 10)
         {
-            start.Environment["DOTNET_ROLL_FORWARD"] = "Major";
+            environment["DOTNET_ROLL_FORWARD"] = "Major";
         }
 
         foreach (var (name, value) in variables)
         {
-            start.Environment[name] = value;
+            if (value is null)
+            {
+                environment.Remove(name);
+            }
+            else
+            {
+                environment[name] = value;
+            }
         }
+    }
 
-        return Process.Start(start)!;
+    [SupportedOSPlatform("windows")]
+    private void StartPlugin(
+        HelloAck ack, Func<Request, CancellationToken, IProgress<Progress>, Task<Response>> handler)
+    {
+        plugin = new PipeHost(PipeNames.ForProcess(autocadId), ack, handler, _ => { });
+        plugin.Start();
     }
 }
