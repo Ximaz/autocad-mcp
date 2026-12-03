@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' != ''">true</ContinuousIntegrationBuild>
+    <!-- The debug information is inside each DLL and exe, so the stack traces in the logs have
+         line numbers, without .pdb files to ship. -->
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <!-- Strict build, like -Wall -Wextra -Werror -pedantic in C. Exceptions go in .editorconfig,

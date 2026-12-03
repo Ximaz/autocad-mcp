@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AutoCAD's autoloader reads this file at the root of AutocadMcp.bundle (PKG-01, #36).
+     The build writes it next to the plugin, with AppVersion set to the project's version.
+     Never change the two GUIDs: AutoCAD knows the plugin by them. -->
+<ApplicationPackage
+    SchemaVersion="1.0"
+    AppVersion="0.0.0"
+    ProductCode="{717C99AB-45A8-4F53-80AD-C307157E1B53}"
+    UpgradeCode="{DDA8238E-96DF-471F-9749-8A823889E35D}"
+    Name="autocad-mcp"
+    Description="Lets an AI assistant on this computer work with the drawing open in AutoCAD, through the Model Context Protocol."
+    Author="autocad-mcp">
+  <CompanyDetails Name="autocad-mcp" Url="https://github.com/Ximaz/autocad-mcp" />
+  <Components>
+    <!-- AutoCAD 2026 only: its ACADVER is 25.1. -->
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R25.1" SeriesMax="R25.1" />
+    <ComponentEntry
+        AppName="AutocadMcp"
+        AppType=".Net"
+        ModuleName="./Contents/Windows/AutocadMcp.Plugin.dll"
+        AppDescription="The autocad-mcp plugin: runs the requests of the autocad-mcp server."
+        LoadOnAutoCADStartup="True" />
+  </Components>
+</ApplicationPackage>
