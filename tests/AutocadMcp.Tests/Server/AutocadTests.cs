@@ -171,6 +171,9 @@ public sealed class AutocadTests : IAsyncDisposable
             await server.DisposeAsync();
 
             Assert.Null(await connection.ReadAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token));
+
+            // Closing the connection is logged too, before the end.
+            Assert.EndsWith(" Stopped.", server.ReadLog().TrimEnd(), StringComparison.Ordinal);
         }
         finally
         {

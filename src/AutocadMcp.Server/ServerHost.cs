@@ -79,6 +79,9 @@ internal static class ServerHost
             _ => lifetime.StopApplication(), TaskScheduler.Default);
 
         await host.WaitForShutdownAsync();
+
+        // Before "Stopped.", which must be the last line: closing the connection is logged too.
+        await autocad.DisposeAsync();
         log.Write("Stopped.");
     }
 
