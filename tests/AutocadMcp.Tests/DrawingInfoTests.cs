@@ -7,14 +7,17 @@ namespace AutocadMcp.Tests;
 
 public class DrawingInfoTests
 {
-    /// <summary>The JSON is the same whatever the culture: CI runs these tests in en-US and fr-FR.</summary>
+    /// <summary>
+    /// The JSON is the same whatever the culture: CI runs these tests in en-US and fr-FR. On the
+    /// pipe, accented letters and "+" are escaped.
+    /// </summary>
     internal static readonly Dictionary<string, (DrawingInfo Info, string Json)> Samples = new()
     {
         ["saved"] = (
             new DrawingInfo
             {
-                Name = "Plan.dwg",
-                Path = @"C:\Plans\Plan.dwg",
+                Name = "Façade.dwg",
+                Path = @"C:\Plans\Façade.dwg",
                 Modified = true,
                 Insunits = 4,
                 Units = "millimeters",
@@ -24,14 +27,14 @@ public class DrawingInfoTests
                 Layers = 2,
                 Blocks = 1,
                 Layouts = 2,
-                CurrentLayer = "Walls",
-                OpenDrawings = [new() { Name = "Plan.dwg", Active = true }, new() { Name = "Drawing1.dwg", Active = false }],
+                CurrentLayer = "Murs extérieurs",
+                OpenDrawings = [new() { Name = "Façade.dwg", Active = true }, new() { Name = "Drawing1.dwg", Active = false }],
                 AutocadVersion = "25.1s (LMS Tech)",
                 Locale = "FR",
-                PluginVersion = "0.1.0",
+                PluginVersion = "0.1.0+abc",
                 ProtocolVersion = 1,
             },
-            """{"name":"Plan.dwg","path":"C:\\Plans\\Plan.dwg","modified":true,"insunits":4,"units":"millimeters","extents":{"min":[-1.5,0,0],"max":[1234.5678,250.25,0]},"entities":3,"entityTypes":[{"type":"LINE","count":2},{"type":"CIRCLE","count":1}],"layers":2,"blocks":1,"layouts":2,"currentLayer":"Walls","openDrawings":[{"name":"Plan.dwg","active":true},{"name":"Drawing1.dwg","active":false}],"autocadVersion":"25.1s (LMS Tech)","locale":"FR","pluginVersion":"0.1.0","protocolVersion":1}"""),
+            """{"name":"Fa\u00E7ade.dwg","path":"C:\\Plans\\Fa\u00E7ade.dwg","modified":true,"insunits":4,"units":"millimeters","extents":{"min":[-1.5,0,0],"max":[1234.5678,250.25,0]},"entities":3,"entityTypes":[{"type":"LINE","count":2},{"type":"CIRCLE","count":1}],"layers":2,"blocks":1,"layouts":2,"currentLayer":"Murs ext\u00E9rieurs","openDrawings":[{"name":"Fa\u00E7ade.dwg","active":true},{"name":"Drawing1.dwg","active":false}],"autocadVersion":"25.1s (LMS Tech)","locale":"FR","pluginVersion":"0.1.0\u002Babc","protocolVersion":1}"""),
         ["never saved and empty"] = (
             new DrawingInfo
             {

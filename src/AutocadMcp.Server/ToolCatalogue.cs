@@ -1,5 +1,8 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -25,6 +28,13 @@ internal static class ToolCatalogue
         SchemaCreateOptions = new AIJsonSchemaCreateOptions
         {
             TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
+        },
+
+        // The model reads the results as JSON text. By default, accented letters and "+" would be
+        // written as \u00E9 and \u002B. Only what JSON requires is escaped: the text is never put in HTML.
+        SerializerOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         },
     };
 

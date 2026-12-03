@@ -66,8 +66,12 @@ public sealed class DrawingToolsTests : IAsyncDisposable
 
         // The same JSON in both, with "." in numbers whatever the culture.
         Assert.Null(answer["isError"]);
-        Assert.Equal(json, answer["structuredContent"]!.ToJsonString());
-        Assert.Equal(json, answer["content"]![0]!["text"]!.GetValue<string>());
+        var text = answer["content"]![0]!["text"]!.GetValue<string>();
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), answer["structuredContent"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(text)));
+
+        // The pipe's JSON has \u00E7 for "ç", but the model reads the letter itself.
+        Assert.DoesNotContain(@"\u", text, StringComparison.Ordinal);
 
         var schema = tools["tools"]!.AsArray().Single(tool => tool!["name"]!.GetValue<string>() == "get_drawing_info")!["outputSchema"]!;
         Assert.Null(Arguments.Check(
