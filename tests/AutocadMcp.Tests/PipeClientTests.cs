@@ -597,10 +597,10 @@ public sealed class PipeClientTests : IDisposable
         });
         await using var client = NewClient();
 
-        var answer = await SendAsync(client, 1, token, progress: new Updates(() => throw new InvalidOperationException("broken")));
+        var answer = await SendAsync(client, 1, token, progress: new Updates(() => ExceptionTextTests.Throw<object>()));
 
         AssertError(ErrorCode.ConnectionLost, answer);
-        Assert.Contains("Lost the connection to AutoCAD: InvalidOperationException: broken", clientLog);
+        ExceptionTextTests.AssertLogged(Assert.Single(clientLog, line => line.StartsWith("Lost the connection to AutoCAD: ", StringComparison.Ordinal)));
         AssertEcho(2, await SendAsync(client, 2, token));
     }
 

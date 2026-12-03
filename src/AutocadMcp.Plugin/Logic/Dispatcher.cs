@@ -33,7 +33,7 @@ internal sealed record HandlerContext<TDrawing>(
 
 /// <summary>
 /// Finds the handler of each request and runs it through the queue. An exception becomes an
-/// error response, and its stack trace only goes to the log.
+/// error response, and its stack trace only goes to the log, without its message.
 /// </summary>
 /// <typeparam name="TDrawing">AutoCAD's Document, or a fake one in the tests.</typeparam>
 /// <param name="queue">Runs the handlers.</param>
@@ -167,7 +167,7 @@ internal sealed class Dispatcher<TDrawing>(
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            log($"Request {request.Id} ({request.Method}) failed: {e}");
+            log($"Request {request.Id} ({request.Method}) failed: {ExceptionText.ForLog(e)}");
             return Response.Failure(request.Id, ErrorCode.HandlerFailed, $"{e.GetType().Name}: {e.Message}");
         }
         finally

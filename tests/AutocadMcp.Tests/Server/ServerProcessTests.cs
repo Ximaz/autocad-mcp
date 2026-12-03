@@ -98,6 +98,13 @@ public sealed class ServerProcessTests : IDisposable
         Assert.DoesNotContain(Secret, log, StringComparison.Ordinal);
         Assert.Contains("'tools/call'", await errors, StringComparison.Ordinal);
         Assert.DoesNotContain(Secret, await errors, StringComparison.Ordinal);
+
+        // The SDK logs the unknown tool's exception. Its message stands for a secret one.
+        foreach (var text in new[] { log, await errors })
+        {
+            Assert.Contains("ModelContextProtocol.McpProtocolException" + Environment.NewLine, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unknown tool:", text, StringComparison.Ordinal);
+        }
         Assert.Equal(["appsettings.json"], Directory.GetFileSystemEntries(startFolder).Select(Path.GetFileName));
     }
 

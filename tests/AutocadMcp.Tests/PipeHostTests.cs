@@ -45,6 +45,9 @@ public sealed class PipeHostTests : IDisposable
             (_, _, _) => Task.FromResult(new Response { Id = 1, Result = default(JsonElement) }), "InvalidOperationException: "),
     };
 
+    // .NET's error message has the unknown type: "Read unrecognized type discriminator id 'SECRET'".
+    private static readonly byte[] SecretFrame = [17, 0, 0, 0, .. "{\"type\":\"SECRET\"}"u8];
+
     // Short: on macOS, the name is part of a path limited to 104 characters.
     private readonly string pipeName = $"amcp-{Guid.NewGuid():N}";
     private readonly ConcurrentQueue<string> log = new();
@@ -175,16 +178,40 @@ public sealed class PipeHostTests : IDisposable
     }
 
     [Fact(Timeout = LimitMs)]
-    public async Task The_log_has_the_stack_trace_of_a_broken_handler()
+    public async Task The_log_has_the_stack_trace_of_a_broken_handler_but_not_its_message()
     {
         var token = TestContext.Current.CancellationToken;
-        await using var host = Start(BrokenHandlers["throws later"].Handler);
+        await using var host = Start(async (_, _, _) =>
+        {
+            await Task.Yield();
+            return ExceptionTextTests.Throw<Response>();
+        });
         await using var client = await ConnectAsync(token);
 
         await client.Connection.WriteAsync(Request(1), token);
-        await client.Connection.ReadAsync(token);
 
-        Assert.Contains(log, line => line.Contains("broken", StringComparison.Ordinal) && line.Contains("   at ", StringComparison.Ordinal));
+        Assert.Equal(
+            "InvalidOperationException: SECRET",
+            AssertError(1, ErrorCode.HandlerFailed, await client.Connection.ReadAsync(token)).Message);
+        ExceptionTextTests.AssertLogged(Assert.Single(log, line => line.StartsWith("Request 1 failed: ", StringComparison.Ordinal)));
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task An_answer_that_cannot_be_sent_is_logged_without_the_message()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var host = Start(BrokenHandlers["returns invalid JSON"].Handler);
+        await using var client = await ConnectAsync(token);
+
+        await client.Connection.WriteAsync(Request(1), token);
+        var error = AssertError(1, ErrorCode.HandlerFailed, await client.Connection.ReadAsync(token));
+
+        // .NET's message, which the client gets, stands for a secret one.
+        var message = error.Message["InvalidOperationException: ".Length..];
+        Assert.NotEmpty(message);
+        var line = Assert.Single(log, line => line.StartsWith("Could not send the answer to request 1: ", StringComparison.Ordinal));
+        Assert.Contains("System.InvalidOperationException" + Environment.NewLine + "   at ", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(message, line, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -292,11 +319,30 @@ public sealed class PipeHostTests : IDisposable
         await using var host = Start(EchoHandler);
         await using var client = await ConnectAsync(token);
 
-        await client.Pipe.WriteAsync(new byte[] { 2, 0, 0, 0, (byte)'{', (byte)'}' }, token);
+        await client.Pipe.WriteAsync(SecretFrame, token);
         await client.Connection.WriteAsync(Request(1), token);
 
         AssertEcho(1, await client.Connection.ReadAsync(token));
-        Assert.Contains(log, line => line.StartsWith("Ignored an invalid message", StringComparison.Ordinal));
+        var line = Assert.Single(log, line => line.StartsWith("Ignored an invalid message: System.Text.Json.JsonException", StringComparison.Ordinal));
+        Assert.DoesNotContain(ExceptionTextTests.Secret, line, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task An_invalid_hello_closes_the_connection_and_is_logged_without_the_message()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var host = Start(EchoHandler);
+        await using var client = await OpenAsync(token);
+
+        await client.Pipe.WriteAsync(SecretFrame, token);
+
+        Assert.Null(await client.Connection.ReadAsync(token));
+
+        // The connection is closed before the line is logged. The listener logs it before it
+        // accepts another client.
+        await AssertAllListenersWork(token);
+        var line = Assert.Single(log, line => line.StartsWith("Closed a connection: System.Text.Json.JsonException", StringComparison.Ordinal));
+        Assert.DoesNotContain(ExceptionTextTests.Secret, line, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = LimitMs)]

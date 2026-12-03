@@ -45,6 +45,7 @@ public sealed class EntryPoint : IExtensionApplication
         }
         catch (System.Exception e)
         {
+            // With the message: it doesn't come from a request, and it names a missing file.
             log.Write($"Could not start: {e}");
         }
     }
@@ -58,6 +59,7 @@ public sealed class EntryPoint : IExtensionApplication
         }
         catch (System.Exception e)
         {
+            // With the message, like in Initialize.
             log.Write($"Could not stop: {e}");
         }
     }
@@ -123,7 +125,7 @@ public sealed class EntryPoint : IExtensionApplication
         }
         catch (System.Exception error)
         {
-            log.Write($"Could not run the next request: {error}");
+            log.Write($"Could not run the next request: {ExceptionText.ForLog(error)}");
         }
     }
 
@@ -137,7 +139,7 @@ public sealed class EntryPoint : IExtensionApplication
         }
         catch (System.Exception error)
         {
-            log.Write($"Could not check which drawing is closing: {error}");
+            log.Write($"Could not check which drawing is closing: {ExceptionText.ForLog(error)}");
         }
     }
 

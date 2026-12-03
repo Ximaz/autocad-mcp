@@ -153,6 +153,8 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
         }
         catch (Exception e) when (e is not ProtocolException)
         {
+            // With the message: no request was sent yet. The plugin's handshake only has versions,
+            // its language and method names.
             log($"Could not connect to AutoCAD: {e.GetType().Name}: {e.Message}");
             throw new ProtocolException(ErrorCode.NotReady, e switch
             {
