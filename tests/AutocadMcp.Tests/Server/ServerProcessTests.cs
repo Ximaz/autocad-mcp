@@ -44,7 +44,7 @@ public sealed class ServerProcessTests : IDisposable
         Assert.Contains("2026-07-28", discovered.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()));
         Assert.True(discovered.GetProperty("capabilities").TryGetProperty("tools", out _));
         AssertIsOurServer(discovered.GetProperty("_meta").GetProperty("io.modelcontextprotocol/serverInfo"));
-        Assert.Equal(0, listed.GetProperty("tools").GetArrayLength());
+        Assert.Equal("get_drawing_info", Assert.Single(listed.GetProperty("tools").EnumerateArray()).GetProperty("name").GetString());
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }
 
@@ -60,7 +60,7 @@ public sealed class ServerProcessTests : IDisposable
 
         Assert.Equal("2025-06-18", initialized.GetProperty("protocolVersion").GetString());
         AssertIsOurServer(initialized.GetProperty("serverInfo"));
-        Assert.Equal(0, listed.GetProperty("tools").GetArrayLength());
+        Assert.Equal("get_drawing_info", Assert.Single(listed.GetProperty("tools").EnumerateArray()).GetProperty("name").GetString());
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }
 

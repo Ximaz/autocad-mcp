@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json.Nodes;
 using AutocadMcp.Server;
 using AutocadMcp.Shared;
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 using Xunit;
@@ -24,23 +23,10 @@ internal sealed class ServerExchange(string folder, Action<IMcpServerBuilder> ad
     /// <inheritdoc cref="Initialize"/>
     public const string Initialized = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
 
-    // WithTools<T> has no option to disallow other properties, so test tools are made one by one.
-    private static readonly McpServerToolCreateOptions Options = new()
-    {
-        SchemaCreateOptions = new AIJsonSchemaCreateOptions
-        {
-            TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
-        },
-    };
-
     private readonly Pipe input = new();
     private readonly Pipe output = new();
     private Task? run;
     private StreamReader? answers;
-
-    /// <summary>A tool made from a method of the type, on the target if it isn't static.</summary>
-    public static McpServerTool Tool(Type type, string method, object? target = null) =>
-        McpServerTool.Create(type.GetMethod(method)!, target, Options);
 
     /// <summary>Sends the messages one at a time, and returns each request's result.</summary>
     public static async Task<List<JsonNode>> ExchangeAsync(

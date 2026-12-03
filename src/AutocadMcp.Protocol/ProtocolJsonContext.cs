@@ -11,4 +11,6 @@ namespace AutocadMcp.Protocol;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     MaxDepth = 64)]
 [JsonSerializable(typeof(Message))]
+[JsonSerializable(typeof(NoParams))]
+[JsonSerializable(typeof(DrawingInfo))]
 public sealed partial class ProtocolJsonContext : JsonSerializerContext;

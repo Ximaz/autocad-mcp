@@ -38,6 +38,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
+        Assert.Equal(["get_drawing_info"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -46,9 +47,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
         var answers = await ServerExchange.ExchangeAsync(folder, AddSampleTools, [Discover, List], TestContext.Current.CancellationToken);
 
         Assert.Empty(Problems(answers[0], answers[1]));
-        Assert.Equal(
-            ["a_tool", "b_tool"],
-            answers[1]["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()));
+        Assert.Equal(["a_tool", "b_tool", "get_drawing_info"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -65,7 +64,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal(JsonValueKind.False, answers[0]["capabilities"]?["tools"]?["listChanged"]?.GetValueKind());
-        Assert.Equal(2, answers[1]["tools"]!.AsArray().Count);
+        Assert.Equal(["a_tool", "b_tool", "get_drawing_info"], Names(answers[1]));
         Assert.Null(answers[1]["ttlMs"]);
         Assert.Null(answers[1]["cacheScope"]);
     }
@@ -155,9 +154,12 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
     private static void AddSampleTools(IMcpServerBuilder server) => server.WithTools(
         [
-            ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.B)),
-            ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.A)),
+            ToolCatalogue.Tool(typeof(SampleTools), nameof(SampleTools.B)),
+            ToolCatalogue.Tool(typeof(SampleTools), nameof(SampleTools.A)),
         ]);
+
+    private static IEnumerable<string> Names(JsonNode list) =>
+        list["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>());
 
     private static List<string> ProblemsWith(Action<JsonArray> change)
     {

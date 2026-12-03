@@ -156,7 +156,7 @@ public sealed class ArgumentsTests : IDisposable
 
         var answers = await ServerExchange.ExchangeAsync(
             folder,
-            server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
+            server => server.WithTools([ToolCatalogue.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
             [
                 ServerExchange.Initialize,
                 ServerExchange.Initialized,
@@ -180,7 +180,7 @@ public sealed class ArgumentsTests : IDisposable
 
         var answers = await ServerExchange.ExchangeAsync(
             folder,
-            server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
+            server => server.WithTools([ToolCatalogue.Tool(typeof(SampleTools), nameof(SampleTools.Draw), tools)]),
             [
                 ServerExchange.Initialize,
                 ServerExchange.Initialized,
@@ -200,7 +200,7 @@ public sealed class ArgumentsTests : IDisposable
 
         var answers = await ServerExchange.ExchangeAsync(
             folder,
-            server => server.WithTools([ServerExchange.Tool(typeof(SampleTools), nameof(SampleTools.Count), tools)]),
+            server => server.WithTools([ToolCatalogue.Tool(typeof(SampleTools), nameof(SampleTools.Count), tools)]),
             [
                 ServerExchange.Initialize,
                 ServerExchange.Initialized,

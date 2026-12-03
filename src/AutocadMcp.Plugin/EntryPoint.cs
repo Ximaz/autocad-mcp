@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.Runtime;
 using AutocadMcp.Plugin;
+using AutocadMcp.Plugin.Handlers;
 using AutocadMcp.Plugin.Logic;
 using AutocadMcp.Protocol;
 using AutocadMcp.Shared;
@@ -80,6 +81,16 @@ public sealed class EntryPoint : IExtensionApplication
             () => Application.DocumentManager.MdiActiveDocument,
             static document => document.LockDocument(),
             log.Write);
+        var pluginVersion = typeof(EntryPoint).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        var autocadVersion = (string)Application.GetSystemVariable("ACADVER");
+        var locale = (string)Application.GetSystemVariable("LOCALE");
+        handlers.Add(
+            DrawingInfo.Method,
+            changesDrawing: false,
+            ProtocolJsonContext.Default.NoParams,
+            GetDrawingInfo.Create(autocadVersion, locale, pluginVersion));
+
         queue = requests;
         dispatcher = handlers;
         Application.Idle += OnIdle;
@@ -88,10 +99,9 @@ public sealed class EntryPoint : IExtensionApplication
         var ack = new HelloAck
         {
             ProtocolVersion = Handshake.ProtocolVersion,
-            PluginVersion = typeof(EntryPoint).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
-            AutocadVersion = (string)Application.GetSystemVariable("ACADVER"),
-            Locale = (string)Application.GetSystemVariable("LOCALE"),
+            PluginVersion = pluginVersion,
+            AutocadVersion = autocadVersion,
+            Locale = locale,
             Methods = handlers.Methods,
         };
         log.Write(

@@ -202,7 +202,7 @@ public sealed class AutocadTests : IAsyncDisposable
     {
         var server = new ServerExchange(
             folder,
-            builder => builder.WithTools([ServerExchange.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
+            builder => builder.WithTools([ToolCatalogue.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
             findAutocad);
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);
