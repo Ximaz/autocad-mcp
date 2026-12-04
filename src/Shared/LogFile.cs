@@ -34,6 +34,9 @@ internal sealed class LogFile(string program, string folder, int processId, Time
         "autocad-mcp",
         "logs");
 
+    /// <summary>The file that <see cref="Write"/> uses now. Each day has its own.</summary>
+    public string CurrentPath => PathFor(time.GetLocalNow());
+
     [SuppressMessage("Design", "CA1031", Justification = "A log must never stop the program, and there is nowhere else to report it.")]
     public void Write(string message)
     {
@@ -47,7 +50,7 @@ internal sealed class LogFile(string program, string folder, int processId, Time
                 var now = time.GetLocalNow();
                 Directory.CreateDirectory(folder);
                 File.AppendAllText(
-                    Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{program}-{now:yyyyMMdd}-{processId}.log")),
+                    PathFor(now),
                     string.Create(CultureInfo.InvariantCulture, $"{now:yyyy-MM-dd HH:mm:ss.fff} {text}{Environment.NewLine}"));
             }
         }
@@ -56,6 +59,9 @@ internal sealed class LogFile(string program, string folder, int processId, Time
             // This line is lost.
         }
     }
+
+    private string PathFor(DateTimeOffset now) =>
+        Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{program}-{now:yyyyMMdd}-{processId}.log"));
 
     /// <summary>Deletes the program's log files that haven't changed for 7 days.</summary>
     [SuppressMessage("Design", "CA1031", Justification = "A log must never stop the program. The next start tries again.")]

@@ -49,6 +49,15 @@ public sealed class LogFileTests : IDisposable
     }
 
     [Fact]
+    public void CurrentPath_is_the_file_that_entries_go_to()
+    {
+        log.Write("entry");
+
+        Assert.Equal(Path.Combine(folder, "plugin-20261201-1234.log"), log.CurrentPath);
+        Assert.True(File.Exists(log.CurrentPath));
+    }
+
+    [Fact]
     public void Each_day_and_each_process_has_its_own_file()
     {
         log.Write("first day");
@@ -148,7 +157,7 @@ public sealed class LogFileTests : IDisposable
 
     private string[] ReadLines(string fileName) => File.ReadAllLines(Path.Combine(folder, fileName));
 
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         public DateTimeOffset UtcNow { get; set; }
 

@@ -14,7 +14,7 @@ using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 
 [assembly: ExtensionApplication(typeof(EntryPoint))]
 
-// Without this, AutoCAD would look for commands in every class. There are none yet.
+// Without this, AutoCAD would look for commands in every class.
 [assembly: CommandClass(typeof(EntryPoint))]
 
 namespace AutocadMcp.Plugin;
@@ -27,15 +27,22 @@ public sealed class EntryPoint : IExtensionApplication
 {
     private static readonly TimeSpan StopTimeLimit = TimeSpan.FromSeconds(2);
 
+    // For MCPSTATUS, whose method is static.
+    private static EntryPoint? loaded;
+
     private readonly LogFile log = new("plugin", LogFile.DefaultFolder, Environment.ProcessId, TimeProvider.System);
 
     private RequestQueue? queue;
     private Dispatcher<Document>? dispatcher;
     private PipeHost? host;
+    private StatusReport? status;
+    private string pluginVersion = "";
+    private string pipeName = "";
 
     [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
     public void Initialize()
     {
+        loaded = this;
         var start = Stopwatch.GetTimestamp();
         try
         {
@@ -83,7 +90,7 @@ public sealed class EntryPoint : IExtensionApplication
             () => Application.DocumentManager.MdiActiveDocument,
             static document => document.LockDocument(),
             log.Write);
-        var pluginVersion = typeof(EntryPoint).Assembly
+        pluginVersion = typeof(EntryPoint).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         var autocadVersion = (string)Application.GetSystemVariable("ACADVER");
         var locale = (string)Application.GetSystemVariable("LOCALE");
@@ -109,12 +116,47 @@ public sealed class EntryPoint : IExtensionApplication
         log.Write(
             $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
 
-        var pipeName = PipeNames.ForProcess(Environment.ProcessId);
+        pipeName = PipeNames.ForProcess(Environment.ProcessId);
+        var report = new StatusReport(TimeProvider.System);
+        status = report;
         host = new PipeHost(
-            pipeName, ack, (request, cancel, progress) => handlers.RunAsync(request, progress, cancel), log.Write);
+            pipeName,
+            ack,
+            (request, cancel, progress) => report.WatchAsync(request, handlers.RunAsync(request, progress, cancel)),
+            log.Write);
         host.Start();
         log.Write($"Listening on {pipeName}.");
     }
+
+    /// <summary>
+    /// MCPSTATUS (PLG-06): the plugin's state, for support and smoke tests. It changes nothing.
+    /// With only a global name, MCPSTATUS and _MCPSTATUS work in every language of AutoCAD.
+    /// Static, so that AutoCAD doesn't create an EntryPoint for each drawing.
+    /// </summary>
+    [CommandMethod("MCPSTATUS")]
+    [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
+    public static void ShowStatus()
+    {
+        var editor = Application.DocumentManager.MdiActiveDocument?.Editor;
+        try
+        {
+            // WriteMessage formats its text like string.Format: an error message can contain braces.
+            editor?.WriteMessage("\n{0}\n", loaded?.StatusText() ?? "The autocad-mcp plugin isn't loaded.");
+        }
+        catch (System.Exception e)
+        {
+            // With the message, like in Initialize: it doesn't come from a request.
+            loaded?.log.Write($"MCPSTATUS failed: {e}");
+            editor?.WriteMessage("\nMCPSTATUS failed. Log file: {0}\n", loaded?.log.CurrentPath);
+        }
+    }
+
+    // Separate, like Start: it uses AutocadMcp.Protocol.dll, which can be missing.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private string StatusText() =>
+        host is null || queue is null || status is null
+            ? $"The autocad-mcp plugin didn't start. Log file: {log.CurrentPath}"
+            : status.Text(pluginVersion, pipeName, host.Clients, queue.Count, log.CurrentPath);
 
     [SuppressMessage("Design", "CA1031", Justification = "Nothing may escape into AutoCAD.")]
     private void OnIdle(object? sender, EventArgs e)

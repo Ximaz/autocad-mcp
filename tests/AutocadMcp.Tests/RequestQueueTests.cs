@@ -51,6 +51,32 @@ public sealed class RequestQueueTests
         Assert.Equal(3, wakes);
     }
 
+    // For MCPSTATUS (PLG-06).
+    [Fact(Timeout = LimitMs)]
+    public async Task Count_has_the_waiting_and_running_requests_but_not_those_that_gave_up()
+    {
+        var token = TestContext.Current.CancellationToken;
+        ready = false;
+        Assert.Equal(ErrorCode.Busy, (await queue.RunAsync(NewRequest(1, timeoutMs: 1), Log("gave up", 1), token)).Error?.Code);
+        var steps = 0;
+        var twoSteps = queue.RunAsync(NewRequest(2), () => ++steps == 2 ? NewResponse(2) : null, token);
+        var last = queue.RunAsync(NewRequest(3), Log("last", 3), token);
+        Assert.Equal(2, queue.Count);
+
+        ready = true;
+        queue.RunNext();
+        Assert.Equal(2, queue.Count);
+
+        queue.RunNext();
+        await twoSteps;
+        Assert.Equal(1, queue.Count);
+
+        queue.RunNext();
+        await last;
+        Assert.Equal(0, queue.Count);
+        Assert.Equal(["last"], ran);
+    }
+
     [Fact]
     public void An_empty_queue_does_nothing()
     {

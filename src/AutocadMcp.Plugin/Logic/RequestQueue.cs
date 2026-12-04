@@ -21,6 +21,11 @@ internal sealed class RequestQueue(Func<bool> isReady, Action wake)
     private bool running;
 
     /// <summary>
+    /// The requests that wait or run, without those that gave up. Call it on the main thread.
+    /// </summary>
+    public int Count => (current is null ? 0 : 1) + waiting.Count(item => item.IsWaiting);
+
+    /// <summary>
     /// Waits for the request's turn, then for its response. Never call it on the main thread.
     /// If the request hasn't started when its time limit is reached, the response is
     /// <see cref="ErrorCode.Busy"/>. Once it has started, only <paramref name="step"/> can end it.
@@ -113,6 +118,8 @@ internal sealed class RequestQueue(Func<bool> isReady, Action wake)
 
         // Without this option, the code that waits for the response would run on the main thread.
         public TaskCompletionSource<Response> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsWaiting => Volatile.Read(ref untaken) is not null;
 
         /// <summary>
         /// Only the first call gets the step: either RunNext, to run it, or RunAsync, to give up.
