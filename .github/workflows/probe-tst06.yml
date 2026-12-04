@@ -19,20 +19,13 @@ jobs:
         with:
           global-json-file: global.json
           dotnet-version: 8.0.x
-      - name: Package
-        shell: bash
-        run: dotnet run build/Package.cs -- "$RUNNER_TEMP/release"
-      - name: Server Core
+      - name: Needs .NET, so must fail
         shell: pwsh
         run: |
           Start-Service docker
-          $time = Measure-Command { dotnet run build/OfflineRun.cs -- "$env:RUNNER_TEMP/release" | Out-Host }
-          "exit $LASTEXITCODE, took $($time.TotalSeconds) s"
-      - name: Nano Server
-        if: always()
-        shell: pwsh
-        run: |
+          dotnet build -c Release src/AutocadMcp.Server -o "$env:RUNNER_TEMP/fdd" | Out-Null
+          Get-ChildItem "$env:RUNNER_TEMP/fdd" -Filter AutocadMcp.Server.* | Format-Table Name, Length
           (Get-Content build/OfflineRun.cs) -replace 'windows/servercore', 'windows/nanoserver' | Set-Content build/OfflineRunNano.cs
-          $time = Measure-Command { dotnet run build/OfflineRunNano.cs -- "$env:RUNNER_TEMP/release" | Out-Host }
-          "exit $LASTEXITCODE, took $($time.TotalSeconds) s"
-          docker images
+          dotnet run build/OfflineRunNano.cs -- "$env:RUNNER_TEMP/fdd"
+          "exit $LASTEXITCODE"
+          if ($LASTEXITCODE -eq 0) { exit 1 } else { exit 0 }
