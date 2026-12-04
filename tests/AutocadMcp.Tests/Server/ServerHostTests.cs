@@ -15,7 +15,7 @@ public sealed class ServerHostTests : IDisposable
 
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(folder, recursive: true);
+    public void Dispose() => TestFolder.Delete(folder);
 
     [Theory(Timeout = LimitMs)]
     [InlineData("stops")]

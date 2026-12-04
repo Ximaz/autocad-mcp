@@ -51,7 +51,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
             await plugin.DisposeAsync();
         }
 
-        Directory.Delete(parent, recursive: true);
+        TestFolder.Delete(parent);
     }
 
     [Fact(Timeout = LimitMs)]

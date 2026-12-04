@@ -22,7 +22,7 @@ public sealed class LogFileTests : IDisposable
         log = new LogFile("plugin", folder, ProcessId, clock);
     }
 
-    public void Dispose() => Directory.Delete(parent, recursive: true);
+    public void Dispose() => TestFolder.Delete(parent);
 
     [Theory]
     [InlineData("en-US")]

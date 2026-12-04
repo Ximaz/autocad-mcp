@@ -73,7 +73,7 @@ public sealed class ToolErrorsTests : IDisposable
 
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(folder, recursive: true);
+    public void Dispose() => TestFolder.Delete(folder);
 
     [Fact]
     public void Every_code_has_the_agreed_text()
