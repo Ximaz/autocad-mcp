@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, sequential]
+        culture: [en-US, fr-FR]
         shard: [1, 2, 3, 4, 5, 6]
     runs-on: windows-latest
     timeout-minutes: 30
@@ -25,22 +25,16 @@ jobs:
           global-json-file: global.json
           dotnet-version: 8.0.x
       - run: dotnet build -c Release
-      - name: Run all the tests 5 times
+      - name: Run all the tests 5 times, as CI does
         shell: bash
         env:
-          TEST_CULTURE: en-US
-          VARIANT: ${{ matrix.variant }}
+          TEST_CULTURE: ${{ matrix.culture }}
+          TMP: ${{ runner.temp }}
         run: |
           for i in 1 2 3 4 5; do
-            if [[ $VARIANT == sequential ]]; then
-              for f in net8.0 net10.0; do
-                dotnet test -c Release --no-build -f $f --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
-              done
-            else
-              dotnet test -c Release --no-build --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
-            fi
+            dotnet test -c Release --no-build --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: repro-${{ matrix.variant }}-${{ matrix.shard }}
+          name: repro-${{ matrix.culture }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/r/

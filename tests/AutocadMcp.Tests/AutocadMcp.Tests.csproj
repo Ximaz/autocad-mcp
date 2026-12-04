@@ -9,6 +9,9 @@
     <!-- Local runs can use a newer .NET if the right one is missing. In CI, each target must use its own. -->
     <RollForward Condition="'$(CI)' == ''">Major</RollForward>
     <IsPackable>false</IsPackable>
+    <!-- dotnet test runs the two targets one after the other (TST-14). At the same time, they
+         overload CI's runner, and tests that measure a time limit fail. -->
+    <TestTfmsInParallel>false</TestTfmsInParallel>
   </PropertyGroup>
 
   <ItemGroup>
