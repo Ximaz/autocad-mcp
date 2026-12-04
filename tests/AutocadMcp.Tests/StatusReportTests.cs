@@ -15,6 +15,33 @@ public sealed class StatusReportTests
     public StatusReportTests() => report = new StatusReport(clock);
 
     [Fact]
+    public async Task The_user_s_sid_and_folders_are_hidden_everywhere()
+    {
+        var hiding = new StatusReport(
+            clock,
+            ("S-1-5-21-1-2-3-1001", "<user SID>"),
+            (@"C:\Users\Jane\AppData\Local", "%LOCALAPPDATA%"),
+            (@"C:\Users\Jane", "%USERPROFILE%"),
+            ("", "nothing to hide"));
+        await hiding.WatchAsync(
+            Request(1),
+            Task.FromResult(Response.Failure(1, ErrorCode.HandlerFailed, @"IOException: C:\users\jane\Documents\plan.dwg")));
+
+        var lines = hiding.Text(
+            "0.1.0",
+            "autocad-mcp.S-1-5-21-1-2-3-1001.1234",
+            0,
+            0,
+            @"C:\Users\Jane\AppData\Local\autocad-mcp\logs\plugin-20261204-1234.log").Split('\n');
+
+        Assert.Equal("Pipe: autocad-mcp.<user SID>.1234", lines[1]);
+        Assert.Equal(
+            @"  2026-12-04 21:05:00  request 1 (get_drawing_info): handler_failed: IOException: %USERPROFILE%\Documents\plan.dwg",
+            lines[5]);
+        Assert.Equal(@"Log file: %LOCALAPPDATA%\autocad-mcp\logs\plugin-20261204-1234.log", lines[6]);
+    }
+
+    [Fact]
     public void With_no_failure_the_report_says_so() =>
         Assert.Equal(
             """

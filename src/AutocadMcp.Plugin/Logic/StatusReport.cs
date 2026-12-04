@@ -10,7 +10,11 @@ namespace AutocadMcp.Plugin.Logic;
 /// the errors that were sent to the server. Several threads can record failures at once.
 /// </summary>
 /// <param name="time">Gives the local time of each failure.</param>
-internal sealed class StatusReport(TimeProvider time)
+/// <param name="hidden">
+/// Replaced everywhere in the report, in this order, so that it can be pasted in a public issue:
+/// the user's SID (in the pipe name), and the folders that contain the user's name.
+/// </param>
+internal sealed class StatusReport(TimeProvider time, params (string Part, string Shown)[] hidden)
 {
     public const int MaxErrors = 5;
 
@@ -68,6 +72,12 @@ internal sealed class StatusReport(TimeProvider time)
             text.Append("  ").Append(line).Append('\n');
         }
 
-        return text.Append("Log file: ").Append(logFile).ToString();
+        var report = text.Append("Log file: ").Append(logFile).ToString();
+        foreach (var (part, shown) in hidden)
+        {
+            report = part.Length == 0 ? report : report.Replace(part, shown, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return report;
     }
 }

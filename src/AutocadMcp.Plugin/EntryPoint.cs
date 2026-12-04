@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Principal;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.Runtime;
 using AutocadMcp.Plugin;
@@ -117,7 +118,12 @@ public sealed class EntryPoint : IExtensionApplication
             $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
 
         pipeName = PipeNames.ForProcess(Environment.ProcessId);
-        var report = new StatusReport(TimeProvider.System);
+        using var identity = WindowsIdentity.GetCurrent();
+        var report = new StatusReport(
+            TimeProvider.System,
+            (identity.User?.Value ?? "", "<user SID>"),
+            (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%"),
+            (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"));
         status = report;
         host = new PipeHost(
             pipeName,
