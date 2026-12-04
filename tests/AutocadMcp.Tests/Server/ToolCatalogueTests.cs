@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Reflection;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -27,6 +29,20 @@ public sealed partial class ToolCatalogueTests : IDisposable
          "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}
         """;
 
+    // What the model reads, so that a review shows each change as a readable diff (TST-04).
+    private static readonly string SnapshotPath = Path.Combine(
+        typeof(ToolCatalogueTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "Snapshots").Value!,
+        "tools-list.json");
+
+    // Accented letters, "+" and "'" as they are, and the same line ends on every system.
+    private static readonly JsonSerializerOptions SnapshotOptions = new()
+    {
+        WriteIndented = true,
+        NewLine = "\n",
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
     public void Dispose() => Directory.Delete(folder, recursive: true);
@@ -39,6 +55,37 @@ public sealed partial class ToolCatalogueTests : IDisposable
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
         Assert.Equal(["get_drawing_info"], Names(answers[1]));
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task The_real_catalogue_matches_its_snapshot()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var answers = await ServerExchange.ExchangeAsync(folder, _ => { }, [Discover, List], token);
+        var snapshot = new JsonObject
+        {
+            ["instructions"] = answers[0]["instructions"]?.DeepClone(),
+            ["tools"] = answers[1]["tools"]?.DeepClone(),
+        }.ToJsonString(SnapshotOptions) + "\n";
+
+        if (Environment.GetEnvironmentVariable("UPDATE_SNAPSHOTS") == "1")
+        {
+            await File.WriteAllTextAsync(SnapshotPath, snapshot, token);
+            return;
+        }
+
+        // Git can check the file out with Windows line ends.
+        var saved = (await File.ReadAllTextAsync(SnapshotPath, token)).ReplaceLineEndings("\n").Split('\n');
+        var now = snapshot.Split('\n');
+        var line = saved.Zip(now).TakeWhile(lines => lines.First == lines.Second).Count();
+        Assert.True(
+            saved.SequenceEqual(now),
+            $"""
+            The tools differ from tests/snapshots/tools-list.json at line {line + 1}:
+            - {saved.ElementAtOrDefault(line)}
+            + {now.ElementAtOrDefault(line)}
+            If the change is intended, update the file with "UPDATE_SNAPSHOTS=1 dotnet test", then commit it.
+            """);
     }
 
     [Fact(Timeout = LimitMs)]
