@@ -12,14 +12,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - name: Host and Docker
+      - name: Docker engine
         shell: pwsh
         run: |
-          [Environment]::OSVersion.Version
-          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild, UBR) | Format-List
-          [Environment]::ProcessorCount
-          docker version
-          docker info
+          Get-Service *docker* | Format-Table -AutoSize Name, Status, StartType
+          Get-Command dockerd -ErrorAction SilentlyContinue | Format-List Source
+          Get-WindowsFeature Containers, Hyper-V | Format-Table -AutoSize Name, InstallState
+          Start-Service docker
+          Get-Service docker | Format-Table -AutoSize Name, Status
+          docker info --format '{{.OSType}} {{.Isolation}} {{.ServerVersion}}'
           docker images
       - name: Pull Server Core
         shell: pwsh
