@@ -1,8 +1,8 @@
 #:property PublishAot=false
 #:property RestorePackagesWithLockFile=false
 
-// Layer 3 (TST-06): the server exe from the release files runs in a bare Windows Server Core
-// container, with no network and no .NET installed. It must answer a short MCP exchange, then
+// Layer 3 (TST-06): the server exe from the release files runs in a bare Windows container (Nano
+// Server), with no network and no .NET installed. It must answer a short MCP exchange, then
 // stop when its input closes. On Windows with Docker, from the repository's root:
 //     dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.Server.exe>
 // PublishAot=false and no lock file, like Package.cs.
@@ -48,9 +48,9 @@ static async Task RunAsync(string release)
     {
         20348 => "ltsc2022",
         26100 => "ltsc2025",
-        var build => throw new InvalidOperationException($"No Server Core image is known for Windows build {build}: add its tag here."),
+        var build => throw new InvalidOperationException($"No Nano Server image is known for Windows build {build}: add its tag here."),
     };
-    var image = $"mcr.microsoft.com/windows/servercore:{tag}";
+    var image = $"mcr.microsoft.com/windows/nanoserver:{tag}";
     using (var pull = Process.Start("docker", ["pull", "--quiet", image]))
     {
         await pull.WaitForExitAsync();

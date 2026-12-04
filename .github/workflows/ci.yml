@@ -90,7 +90,7 @@ jobs:
           --logger "trx;LogFilePrefix=$TEST_CULTURE" --results-directory "$RUNNER_TEMP/TestResults"
           -- RunConfiguration.TreatNoTestsAsError=true
       # The release files, made from this commit, with checks of the bundle's layout
-      # (PKG-01). Layer 3 (TST-05, TST-06) will check these exact files.
+      # (PKG-01) and of what AutoCAD loads (layer 3, TST-05).
       - name: Package
         shell: bash
         run: dotnet run build/Package.cs -- "$RUNNER_TEMP/release"
@@ -98,6 +98,14 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/release
         run: sha256sum -c SHA256SUMS
+      # Layer 3 (TST-06): the exe from the release files, in a bare Windows container
+      # with no network and no .NET installed. Docker starts with the runner, sometimes
+      # after the job does: Start-Service waits for it.
+      - name: Offline run
+        shell: pwsh
+        run: |
+          Start-Service docker
+          dotnet run build/OfflineRun.cs -- "$env:RUNNER_TEMP/release"
       # overwrite: a re-run replaces them with its own.
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
