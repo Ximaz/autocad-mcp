@@ -1,0 +1,34 @@
+name: TST-06 probe (temporary, removed before merge)
+
+on:
+  push:
+    branches: [test/tst-06-offline-container]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Host and Docker
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.Version
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild, UBR) | Format-List
+          [Environment]::ProcessorCount
+          docker version
+          docker info
+          docker images
+      - name: Pull Server Core
+        shell: pwsh
+        run: |
+          $build = [Environment]::OSVersion.Version.Build
+          $tag = @{ 20348 = 'ltsc2022'; 26100 = 'ltsc2025' }[$build]
+          "tag: $tag"
+          $time = Measure-Command { docker pull "mcr.microsoft.com/windows/servercore:$tag" | Out-Host }
+          "pull took $($time.TotalSeconds) s"
+          $time = Measure-Command { docker run --rm --isolation=process --network none "mcr.microsoft.com/windows/servercore:$tag" cmd /c ver | Out-Host }
+          "run took $($time.TotalSeconds) s"
+          docker images
