@@ -55,6 +55,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
         Assert.Equal(["get_drawing_info"], Names(answers[1]));
+        Assert.Fail("Deliberate failure, to check CI-01's upload. Reverted in the next commit.");
     }
 
     [Fact(Timeout = LimitMs)]
