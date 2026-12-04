@@ -6,6 +6,17 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+  <!-- Published as one exe for Windows, with .NET inside it (CI-02). These settings are here and
+       not on the command line, so that every restore sees them: otherwise publishing changes the
+       lock files, and CI's locked restore fails. Without PublishRuntimeIdentifier, the lock file
+       would also get the platform of the computer that restores. -->
+  <PropertyGroup>
+    <PublishRuntimeIdentifier>win-x64</PublishRuntimeIdentifier>
+    <PublishSelfContained>true</PublishSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
     <InternalsVisibleTo Include="AutocadMcp.Tests" />

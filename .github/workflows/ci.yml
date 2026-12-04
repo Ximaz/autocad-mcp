@@ -1,6 +1,6 @@
 name: CI
 
-# Build and tests (CI-01). CI-02 adds the packaging.
+# Build and tests (CI-01), then the release files (CI-02).
 # "build" is a required check on main: renaming this job blocks every merge
 # until the branch ruleset is updated too.
 on:
@@ -89,6 +89,23 @@ jobs:
           dotnet test -c Release --no-build
           --logger "trx;LogFilePrefix=$TEST_CULTURE" --results-directory "$RUNNER_TEMP/TestResults"
           -- RunConfiguration.TreatNoTestsAsError=true
+      # The release files, made from this commit, with checks of the bundle's layout
+      # (PKG-01). Layer 3 (TST-05, TST-06) will check these exact files.
+      - name: Package
+        shell: bash
+        run: dotnet run build/Package.cs -- "$RUNNER_TEMP/release"
+      - name: Check the checksums
+        shell: bash
+        working-directory: ${{ runner.temp }}/release
+        run: sha256sum -c SHA256SUMS
+      # overwrite: a re-run replaces them with its own.
+      - name: Upload the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          overwrite: true
       # The attempt number: "Re-run failed jobs" would otherwise reuse the name, and fail.
       - name: Upload the test results and logs
         if: failure()
