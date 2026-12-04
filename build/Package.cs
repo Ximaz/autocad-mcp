@@ -30,8 +30,11 @@ string[] layout =
     "Contents/Server/AutocadMcp.Server.exe",
 ];
 
-// Inside the exe, but not in the lock file: the .NET runtime, and the exe's launcher.
-string[] runtimePacks = ["Microsoft.NETCore.App.Runtime.win-x64", "Microsoft.NETCore.App.Host.win-x64"];
+// Inside the exe, but not in the lock file. The exe's launcher (singlefilehost.exe) comes from
+// Microsoft.NETCore.App.Host.win-x64, which isn't listed: on Windows, the SDK can take it from its
+// own folder, which has no licence data. Both packs come from the same .NET source, with the
+// same licence and notices (checked for 10.0.15).
+const string RuntimePack = "Microsoft.NETCore.App.Runtime.win-x64";
 
 if (args.Length != 1 || !File.Exists("AutocadMcp.slnx"))
 {
@@ -139,7 +142,7 @@ string NoticesText()
         .SelectMany(target => target.Value.EnumerateObject())
         .Where(package => package.Value.TryGetProperty("resolved", out _))
         .Select(package => (Id: package.Name, Version: package.Value.GetProperty("resolved").GetString()!))
-        .Concat(runtimePacks.Select(id => (Id: id, Version: downloads.GetValueOrDefault(id) ?? throw new InvalidOperationException($"{id} wasn't restored."))))
+        .Append((Id: RuntimePack, Version: downloads.GetValueOrDefault(RuntimePack) ?? throw new InvalidOperationException($"{RuntimePack} wasn't restored.")))
         .Distinct()
         .OrderBy(package => package.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -174,7 +177,7 @@ string NoticesText()
         }
     }
 
-    var text = new StringBuilder("autocad-mcp uses the third-party software below: the packages in the server's lock file, and the .NET runtime inside AutocadMcp.Server.exe.\n\n== Packages ==\n").Append(list);
+    var text = new StringBuilder("autocad-mcp uses the third-party software below: the packages in the server's lock file, and the .NET runtime inside AutocadMcp.Server.exe. The exe's launcher comes from Microsoft.NETCore.App.Host.win-x64, part of the same .NET release as the runtime, with the same licence and notices.\n\n== Packages ==\n").Append(list);
     foreach (var licence in licences)
     {
         text.Append("\n== Licence: ").Append(licence).Append(" ==\n\n").Append(File.ReadAllText($"build/licenses/{licence}.txt").ReplaceLineEndings("\n").Trim()).Append('\n');
