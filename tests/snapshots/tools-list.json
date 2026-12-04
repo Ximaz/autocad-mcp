@@ -1,0 +1,167 @@
+{
+  "instructions": "Tools for the drawing that is open in AutoCAD on this computer. AutoCAD must be running, with the autocad-mcp plugin loaded. When a tool fails, do what its message says.",
+  "tools": [
+    {
+      "name": "get_drawing_info",
+      "title": "Get drawing info",
+      "description": "Describes the drawing that is open in AutoCAD: its file, units, extents, what model space contains, and how many layers, blocks and layouts it has. Also lists the open drawings. Use it first, to learn about the drawing before using other tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "File name.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Full path. Missing if the drawing was never saved.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modified": {
+            "description": "True if it changed since it was last saved (DBMOD).",
+            "type": "boolean"
+          },
+          "insunits": {
+            "description": "INSUNITS code.",
+            "type": "integer"
+          },
+          "units": {
+            "description": "Drawing units, from INSUNITS.",
+            "type": "string"
+          },
+          "extents": {
+            "description": "Model space extents (EXTMIN, EXTMAX). Missing if model space is empty.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "min": {
+                "description": "[x, y, z]",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "max": {
+                "description": "[x, y, z]",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "entities": {
+            "description": "Entities in model space.",
+            "type": "integer"
+          },
+          "entityTypes": {
+            "description": "The 10 most common entity types in model space, by DXF name.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "type",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "layers": {
+            "type": "integer"
+          },
+          "blocks": {
+            "description": "Block definitions, without anonymous and layout blocks.",
+            "type": "integer"
+          },
+          "layouts": {
+            "description": "Paper space layouts, without Model.",
+            "type": "integer"
+          },
+          "currentLayer": {
+            "type": "string"
+          },
+          "openDrawings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "active"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "autocadVersion": {
+            "description": "ACADVER.",
+            "type": "string"
+          },
+          "locale": {
+            "description": "AutoCAD's language (LOCALE).",
+            "type": "string"
+          },
+          "pluginVersion": {
+            "type": "string"
+          },
+          "protocolVersion": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "modified",
+          "insunits",
+          "units",
+          "entities",
+          "entityTypes",
+          "layers",
+          "blocks",
+          "layouts",
+          "currentLayer",
+          "openDrawings",
+          "autocadVersion",
+          "locale",
+          "pluginVersion",
+          "protocolVersion"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get drawing info",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    }
+  ]
+}
