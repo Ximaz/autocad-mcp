@@ -23,8 +23,4 @@
     <XmlPoke XmlInputPath="$(OutDir)PackageContents.xml" Query="/ApplicationPackage/@AppVersion" Value="$(Version)" />
   </Target>
 
-  <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" />
-  </ItemGroup>
-
 </Project>
