@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, minthreads]
+        variant: [baseline, sequential]
         shard: [1, 2, 3, 4, 5, 6]
     runs-on: windows-latest
     timeout-minutes: 30
@@ -31,9 +31,14 @@ jobs:
           TEST_CULTURE: en-US
           VARIANT: ${{ matrix.variant }}
         run: |
-          if [[ $VARIANT == minthreads ]]; then export DOTNET_ThreadPool_ForceMinWorkerThreads=64; fi
           for i in 1 2 3 4 5; do
-            dotnet test -c Release --no-build --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
+            if [[ $VARIANT == sequential ]]; then
+              for f in net8.0 net10.0; do
+                dotnet test -c Release --no-build -f $f --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
+              done
+            else
+              dotnet test -c Release --no-build --logger "trx;LogFilePrefix=run$i" --results-directory "$RUNNER_TEMP/r" || true
+            fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
