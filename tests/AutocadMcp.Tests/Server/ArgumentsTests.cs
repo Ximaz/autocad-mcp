@@ -15,7 +15,7 @@ public sealed class ArgumentsTests : IDisposable
 
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(folder, recursive: true);
+    public void Dispose() => TestFolder.Delete(folder);
 
     // One argument, "v", with this schema, and this value. Null if the value is valid.
     [Theory]

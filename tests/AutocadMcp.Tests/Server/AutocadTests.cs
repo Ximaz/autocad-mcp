@@ -35,7 +35,7 @@ public sealed class AutocadTests : IAsyncDisposable
             await extraPipe.DisposeAsync();
         }
 
-        Directory.Delete(folder, recursive: true);
+        TestFolder.Delete(folder);
     }
 
     [Fact(Timeout = LimitMs)]

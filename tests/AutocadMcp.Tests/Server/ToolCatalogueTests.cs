@@ -45,7 +45,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
     private readonly string folder = Directory.CreateTempSubdirectory("autocad-mcp-tests-").FullName;
 
-    public void Dispose() => Directory.Delete(folder, recursive: true);
+    public void Dispose() => TestFolder.Delete(folder);
 
     [Fact(Timeout = LimitMs)]
     public async Task The_real_catalogue_follows_the_rules_and_fits_the_budget()

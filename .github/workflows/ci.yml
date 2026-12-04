@@ -1,6 +1,6 @@
 name: CI
 
-# First steps of CI-01: build and unit tests. Later tickets add the rest.
+# Build and tests (CI-01). CI-02 adds the packaging.
 # "build" is a required check on main: renaming this job blocks every merge
 # until the branch ruleset is updated too.
 on:
@@ -66,14 +66,36 @@ jobs:
           dotnet-version: 8.0.x
       # GitHub sets CI=true, so the restore fails if a lock file is out of date.
       - run: dotnet build -c Release
+      # Layers 1 and 2: the server exe tests (TST-02) and the tool snapshot (TST-04)
+      # are in the same test project, so they run in both cultures too.
       # TreatNoTestsAsError: otherwise, finding no tests would count as a success.
-      - name: Unit tests (en-US)
+      # TMP: where the tests make their folders. A failed test leaves its folder,
+      # with its server log, for the upload below. Windows pipes don't use TMP.
+      - name: Tests (en-US)
         shell: bash
         env:
           TEST_CULTURE: en-US
-        run: dotnet test -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
-      - name: Unit tests (fr-FR)
+          TMP: ${{ runner.temp }}
+        run: >-
+          dotnet test -c Release --no-build
+          --logger "trx;LogFilePrefix=$TEST_CULTURE" --results-directory "$RUNNER_TEMP/TestResults"
+          -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Tests (fr-FR)
         shell: bash
         env:
           TEST_CULTURE: fr-FR
-        run: dotnet test -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
+          TMP: ${{ runner.temp }}
+        run: >-
+          dotnet test -c Release --no-build
+          --logger "trx;LogFilePrefix=$TEST_CULTURE" --results-directory "$RUNNER_TEMP/TestResults"
+          -- RunConfiguration.TreatNoTestsAsError=true
+      # The attempt number: "Re-run failed jobs" would otherwise reuse the name, and fail.
+      - name: Upload the test results and logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/TestResults/
+            ${{ runner.temp }}/autocad-mcp-tests-*/
+          if-no-files-found: ignore

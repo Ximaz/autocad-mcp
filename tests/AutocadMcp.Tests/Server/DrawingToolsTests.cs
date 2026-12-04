@@ -32,7 +32,7 @@ public sealed class DrawingToolsTests : IAsyncDisposable
             await extraPipe.DisposeAsync();
         }
 
-        Directory.Delete(folder, recursive: true);
+        TestFolder.Delete(folder);
     }
 
     [Theory(Timeout = LimitMs)]
