@@ -2,7 +2,8 @@
 #:property RestorePackagesWithLockFile=false
 
 // Makes the release files (CI-02). From the repository's root:
-//     dotnet run build/Package.cs -- <output folder>
+//     dotnet run build/Package.cs -- <output folder> [version]
+// A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
 // The folder gets AutocadMcp.bundle.zip, AutocadMcp.Server.exe, THIRD-PARTY-NOTICES.txt and
 // SHA256SUMS. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
 // would load (TST-05), fails CI.
@@ -17,6 +18,7 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 const string Server = "AutocadMcp.Server.exe";
@@ -39,9 +41,9 @@ string[] layout =
 // same licence and notices (checked for 10.0.15).
 const string RuntimePack = "Microsoft.NETCore.App.Runtime.win-x64";
 
-if (args.Length != 1 || !File.Exists("AutocadMcp.slnx"))
+if (args.Length is not (1 or 2) || !File.Exists("AutocadMcp.slnx"))
 {
-    Console.Error.WriteLine("From the repository's root: dotnet run build/Package.cs -- <output folder>");
+    Console.Error.WriteLine("From the repository's root: dotnet run build/Package.cs -- <output folder> [version]");
     return 2;
 }
 
@@ -65,13 +67,28 @@ finally
 
 void Package()
 {
-    var version = Dotnet("msbuild", "src/AutocadMcp.Plugin", "-getProperty:Version").Trim();
+    var version = args.Length == 2 ? args[1] : Dotnet("msbuild", "src/AutocadMcp.Plugin", "-getProperty:Version").Trim();
+    Check(Regex.IsMatch(version, @"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$"), $"Not a version (x.y.z or x.y.z-suffix): {version}");
     var published = Path.Combine(work, "server");
     var plugin = Path.Combine(work, "plugin");
 
     // The publish settings are in the server's project file.
-    Dotnet("publish", "src/AutocadMcp.Server", "-c", "Release", "-o", published);
-    Dotnet("build", "src/AutocadMcp.Plugin", "-c", "Release", "-o", plugin);
+    Dotnet("publish", "src/AutocadMcp.Server", "-c", "Release", "-o", published, $"-p:Version={version}");
+    Dotnet("build", "src/AutocadMcp.Plugin", "-c", "Release", "-o", plugin, $"-p:Version={version}");
+
+    // One version everywhere (CI-03), as Windows shows it in each file's properties. Only builds
+    // made on Windows write it into the exe: releases are made there.
+    var versioned = new List<string> { Path.Combine(plugin, "AutocadMcp.Plugin.dll"), Path.Combine(plugin, "AutocadMcp.Protocol.dll") };
+    if (OperatingSystem.IsWindows())
+    {
+        versioned.Add(Path.Combine(published, Server));
+    }
+
+    foreach (var file in versioned)
+    {
+        var product = FileVersionInfo.GetVersionInfo(file).ProductVersion?.Split('+')[0];
+        Check(product == version, $"{Path.GetFileName(file)} has the version \"{product}\", but the version is {version}.");
+    }
 
     // Anything else would be a dependency that isn't inside the exe.
     var files = Directory.GetFiles(published).Select(Path.GetFileName).ToList();
