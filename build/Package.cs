@@ -4,13 +4,16 @@
 // Makes the release files (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder>
 // The folder gets AutocadMcp.bundle.zip, AutocadMcp.Server.exe, THIRD-PARTY-NOTICES.txt and
-// SHA256SUMS. The script checks what it makes, so a wrong bundle fails CI.
+// SHA256SUMS. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
+// would load (TST-05), fails CI.
 // PublishAot=false: otherwise this script's own restore would need packages for the current
 // platform. It uses no package, so it needs no lock file.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -74,6 +77,19 @@ void Package()
     var files = Directory.GetFiles(published).Select(Path.GetFileName).ToList();
     Check(files is [Server], $"The server's publish folder must only have {Server}, but has: {string.Join(", ", files)}");
 
+    // Constraint 2 (#1, TST-05): AutoCAD loads our two DLLs and nothing else of ours. They may use
+    // .NET 8's own assemblies: those that MSBuild took from its reference pack, so a NuGet package
+    // that replaces one of them isn't among them.
+    var dlls = Directory.GetFiles(plugin, "*.dll", SearchOption.AllDirectories).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+    Check(dlls is ["AutocadMcp.Plugin.dll", "AutocadMcp.Protocol.dll"], $"The plugin's build folder must only have its own DLLs, but has: {string.Join(", ", dlls)}");
+    using var references = JsonDocument.Parse(Dotnet("msbuild", "src/AutocadMcp.Plugin", "-p:Configuration=Release", "-t:ResolveReferences", "-getItem:ReferencePath"));
+    var dotnet = references.RootElement.GetProperty("Items").GetProperty("ReferencePath").EnumerateArray()
+        .Where(item => item.TryGetProperty("FrameworkReferenceName", out var framework) && framework.GetString() == "Microsoft.NETCore.App")
+        .Select(item => item.GetProperty("Filename").GetString()!)
+        .ToList();
+    CheckReferences(Path.Combine(plugin, "AutocadMcp.Plugin.dll"), [.. dotnet, "AcDbMgd", "AcCoreMgd", "AutocadMcp.Protocol"]);
+    CheckReferences(Path.Combine(plugin, "AutocadMcp.Protocol.dll"), dotnet);
+
     File.Copy(Path.Combine(published, Server), Path.Combine(output, Server));
     File.WriteAllText(Path.Combine(output, Notices), NoticesText());
 
@@ -124,6 +140,18 @@ void CheckBundle(string zipPath, string version)
     {
         Check(entries.Contains($"{Bundle}/{module.TrimStart('.', '/')}"), $"PackageContents.xml refers to {module}, which isn't in the bundle.");
     }
+}
+
+// Constraints 2 and 4 (#1, TST-05): no AcMgd, and nothing else that isn't allowed.
+static void CheckReferences(string dll, IReadOnlyCollection<string> allowed)
+{
+    using var pe = new PEReader(File.OpenRead(dll));
+    var metadata = pe.GetMetadataReader();
+    var others = metadata.AssemblyReferences
+        .Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))
+        .Where(name => !allowed.Contains(name, StringComparer.OrdinalIgnoreCase))
+        .ToList();
+    Check(others.Count == 0, $"{Path.GetFileName(dll)} references {string.Join(", ", others)}, which isn't allowed inside AutoCAD (constraints 2 and 4 in #1).");
 }
 
 // Each package in the server's lock file, and the runtime packs: licence, copyright, project,
