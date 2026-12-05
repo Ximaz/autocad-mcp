@@ -20,11 +20,13 @@ if (args.Length != 1 || !File.Exists("AutocadMcp.slnx"))
     return 2;
 }
 
-// Not in the release folder: CI uploads that folder after this check.
-var folder = Directory.CreateTempSubdirectory("autocad-mcp-offline-").FullName;
+// Next to the release folder, so the container can read it like that folder: it can't read the
+// temporary folder, which is in the user's profile. But not inside it: CI uploads that folder.
+var release = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0]));
+var folder = Directory.CreateDirectory(release + "-offline-run").FullName;
 try
 {
-    ExtractServer(Path.Combine(Path.GetFullPath(args[0]), "AutocadMcp.bundle.zip"), folder);
+    ExtractServer(Path.Combine(release, "AutocadMcp.bundle.zip"), folder);
     await RunAsync(folder);
     return 0;
 }
@@ -63,7 +65,7 @@ static void ExtractServer(string bundle, string folder)
     using var zip = ZipFile.OpenRead(bundle);
     var entry = zip.GetEntry("AutocadMcp.bundle/Contents/Server/AutocadMcp.Server.exe");
     Check(entry is not null, $"{bundle} has no Contents/Server/AutocadMcp.Server.exe.");
-    entry.ExtractToFile(Path.Combine(folder, "AutocadMcp.Server.exe"));
+    entry.ExtractToFile(Path.Combine(folder, "AutocadMcp.Server.exe"), overwrite: true);
 }
 
 static async Task RunAsync(string release)
