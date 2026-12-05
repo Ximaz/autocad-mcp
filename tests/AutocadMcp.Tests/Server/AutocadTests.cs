@@ -21,6 +21,7 @@ public sealed class AutocadTests : IAsyncDisposable
     private readonly string pipeName = $"amcp-{Guid.NewGuid():N}";
     private readonly List<IAsyncDisposable> started = [];
     private readonly ConcurrentQueue<string> hostLog = new();
+    private readonly BatchTool batch = new();
     private NamedPipeServerStream? extraPipe;
 
     public async ValueTask DisposeAsync()
@@ -181,6 +182,112 @@ public sealed class AutocadTests : IAsyncDisposable
         }
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task A_batch_is_sent_1000_items_at_a_time_and_its_results_are_merged()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sizes = new ConcurrentQueue<int>();
+        StartPlugin(PipeHostTests.Ack, (request, _, progress) =>
+        {
+            sizes.Enqueue(request.Params.GetRawText().Length);
+            var items = Items(request);
+            if (items.Contains(37_000))
+            {
+                return Task.FromResult(Response.Failure(request.Id, ErrorCode.HandlerFailed, "Oops."));
+            }
+
+            progress.Report(new Progress { Done = items.Length, Total = items.Length });
+            return Task.FromResult(BatchAnswer(request, items));
+        });
+        await using var server = await StartServerAsync(() => pipeName, token);
+
+        Assert.Equal("done", Text(await server.SendAsync(BatchCall(2, 100_000), token)));
+        var result = await batch.Result.Task;
+
+        // Each request is far below the 16 MiB limit.
+        Assert.Equal(100, sizes.Count);
+        Assert.All(sizes, size => Assert.InRange(size, 1, 64 * 1024));
+        Assert.Equal((100_000, 98_999, 0), (result.Total, result.Ok, result.Skipped));
+
+        // The item that failed alone, then all the items of the request that failed.
+        Assert.Equal([3_005, .. Enumerable.Range(37_000, 1_000)], result.Failed.Select(item => item.Index));
+        Assert.Equal((ErrorCode.NotFound, "No layer named Murs."), (result.Failed[0].Code, result.Failed[0].Message));
+        Assert.All(result.Failed.Skip(1), item => Assert.Equal((ErrorCode.HandlerFailed, "Oops."), (item.Code, item.Message)));
+
+        // Each item's handle is its number, so each index must be the same number.
+        Assert.Equal(98_999, result.Created.Count);
+        Assert.All(result.Created, item => Assert.Equal(item.Index, Convert.ToInt32(item.Handle, 16)));
+
+        // One progress for the whole call, which ends at its total.
+        Progress[] updates = [.. batch.Updates];
+        Assert.All(updates, update => Assert.Equal(100_000, update.Total));
+        Assert.All(updates.Zip(updates.Skip(1)), pair => Assert.True(pair.First.Done < pair.Second.Done));
+        Assert.Equal(100_000, updates[^1].Done);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_cancelled_batch_sends_no_other_request_and_has_no_answer()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        var fourth = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartPlugin(PipeHostTests.Ack, (request, cancel, _) =>
+        {
+            if (Interlocked.Increment(ref requests) < 4)
+            {
+                return Task.FromResult(BatchAnswer(request, Items(request)));
+            }
+
+            fourth.TrySetResult();
+            return PipeHostTests.Never(cancel);
+        });
+        var server = await StartServerAsync(() => pipeName, token);
+        await using (server)
+        {
+            await server.WriteAsync(BatchCall(2, 10_000), token);
+            await fourth.Task.WaitAsync(token);
+            await server.WriteAsync("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}""", token);
+            var result = await batch.Result.Task.WaitAsync(token);
+
+            Assert.Equal(4, Volatile.Read(ref requests));
+            Assert.Equal((10_000, 3_000, 6_000), (result.Total, result.Ok, result.Skipped));
+            Assert.Equal(Enumerable.Range(3_000, 1_000), result.Failed.Select(item => item.Index));
+            Assert.All(result.Failed, item => Assert.Equal(ErrorCode.Cancelled, item.Code));
+            Assert.Empty(await server.StopAsync(token));
+        }
+    }
+
+    // The space keeps the interpolation's braces apart from the JSON's.
+    private static string BatchCall(int id, int count) =>
+        $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"batch","arguments":{"count":{{{{count}}}} }}}""";
+
+    private static int[] Items(Request request) =>
+        [.. request.Params.GetProperty("items").EnumerateArray().Select(item => item.GetInt32())];
+
+    // Like the plugin's batch runner. Item 3005 fails alone, and each handle is the item's number.
+    private static Response BatchAnswer(Request request, int[] items) => new()
+    {
+        Id = request.Id,
+        Result = JsonSerializer.SerializeToElement(
+            new BatchResult
+            {
+                Total = items.Length,
+                Ok = items.Count(item => item != 3_005),
+                Skipped = 0,
+                Failed =
+                [
+                    .. items.Select((item, index) => (item, index)).Where(pair => pair.item == 3_005)
+                        .Select(pair => new ItemError { Index = pair.index, Code = ErrorCode.NotFound, Message = "No layer named Murs." }),
+                ],
+                Created =
+                [
+                    .. items.Select((item, index) => (item, index)).Where(pair => pair.item != 3_005)
+                        .Select(pair => new CreatedObject { Index = pair.index, Handle = $"{pair.item:X}" }),
+                ],
+            },
+            ProtocolJsonContext.Default.BatchResult),
+    };
+
     private static string Call(int id, string method) =>
         $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"run","arguments":{"method":"{{{{method}}}}"}}}""";
 
@@ -205,7 +312,11 @@ public sealed class AutocadTests : IAsyncDisposable
     {
         var server = new ServerExchange(
             folder,
-            builder => builder.WithTools([ToolCatalogue.Tool(typeof(PluginTools), nameof(PluginTools.Run))]),
+            builder => builder.WithTools(
+                [
+                    ToolCatalogue.Tool(typeof(PluginTools), nameof(PluginTools.Run)),
+                    ToolCatalogue.Tool(typeof(BatchTool), nameof(BatchTool.RunAsync), batch),
+                ]),
             findAutocad);
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);
@@ -238,5 +349,29 @@ public sealed class AutocadTests : IAsyncDisposable
         [McpServerTool(Name = "run")]
         public static async Task<string> Run(McpServer server, string method, CancellationToken cancellationToken) =>
             (await Autocad.RunAsync(server, method, JsonElement.Parse(Answer), 10_000, cancellationToken)).GetRawText();
+    }
+
+    // One per test, because the tests of a class run at the same time.
+    private sealed class BatchTool : IProgress<Progress>
+    {
+        public TaskCompletionSource<BatchResult> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConcurrentQueue<Progress> Updates { get; } = new();
+
+        /// <summary>Sends the numbers from 0 to count - 1 to the plugin's "batch" method.</summary>
+        [McpServerTool(Name = "batch")]
+        public async Task<string> RunAsync(McpServer server, int count, CancellationToken cancellationToken)
+        {
+            Result.TrySetResult(await Autocad.RunBatchAsync(
+                server,
+                "batch",
+                [.. Enumerable.Range(0, count)],
+                chunk => JsonElement.Parse($$"""{"items":[{{string.Join(',', chunk)}}]}"""),
+                10_000,
+                this,
+                cancellationToken));
+            return "done";
+        }
+
+        public void Report(Progress value) => Updates.Enqueue(value);
     }
 }
