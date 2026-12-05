@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests;
 
-// TOOL-04 and TOOL-05. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
+// TOOL-04 to TOOL-06. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
 public class EntitiesTests
 {
     private static readonly EntityWindow Inside = new() { MinX = 0, MinY = 0, MaxX = 10, MaxY = 5 };
@@ -154,4 +154,85 @@ public class EntitiesTests
             """{"entities":[{"handle":"dead","error":"not_found"},{"handle":"1F3","type":"INSERT","layer":"Portes","color":"ByLayer","linetype":"ByBlock","lineweight":"0.25","position":[1.5,2,0],"rotation":90,"block":"Porte","scale":[1,1,1],"attributes":{"LARGEUR":"0,90"}}]}""",
             JsonSerializer.Serialize(list, ProtocolJsonContext.Default.EntityDetailsList));
     }
+
+    [Theory]
+    [InlineData("""{"type":"LINE","start":[0,0],"end":[10,5,2]}""", null)]
+    [InlineData("""{"type":"ARC","center":[0,0],"radius":5,"startAngle":0,"endAngle":90}""", null)]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0,1],[10,0,1],[10,5,1]],"bulges":[0,0.5,0],"closed":true}""", null)]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0],[10,0,0]]}""", null)]
+    [InlineData("""{"type":"TEXT","content":"A","position":[0,0],"layer":"Murs","color":"red","linetype":"ByLayer"}""", null)]
+    [InlineData("""{"type":"MTEXT","content":"Line 1\nLine 2","position":[0,0],"height":2.5,"rotation":90}""", null)]
+    [InlineData("""{"type":"INSERT","block":"Porte","position":[0,0],"scale":[1,-1,1],"attributes":[{"tag":"LARGEUR","value":""}]}""", null)]
+    [InlineData("""{"type":"LINE","start":[0,0]}""", "LINE needs start, end.")]
+    [InlineData("""{"type":"ARC","center":[0,0],"radius":5}""", "ARC needs center, radius, startAngle, endAngle.")]
+    [InlineData("""{"type":"INSERT","position":[0,0]}""", "INSERT needs block, position.")]
+    [InlineData("""{"type":"LINE","start":[0,0],"end":[1,1],"radius":2}""", "LINE has no radius.")]
+    [InlineData("""{"type":"CIRCLE","center":[0,0],"radius":1,"rotation":0}""", "CIRCLE has no rotation.")]
+    [InlineData("""{"type":"CIRCLE","center":[0,0],"radius":-1}""", "radius must be more than 0.")]
+    [InlineData("""{"type":"CIRCLE","center":[0,0],"radius":0}""", "radius must be more than 0.")]
+    [InlineData("""{"type":"LINE","start":[0],"end":[1,1]}""", "start must be [x, y] or [x, y, z].")]
+    [InlineData("""{"type":"TEXT","content":"A","position":[0,0,0,0]}""", "position must be [x, y] or [x, y, z].")]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0]]}""", "vertices must have 2 points or more.")]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0],[1]]}""", "vertices[1] must be [x, y] or [x, y, z].")]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0,0],[1,0,1]]}""", "every vertex must have the same z: a LWPOLYLINE is flat.")]
+    [InlineData("""{"type":"LWPOLYLINE","vertices":[[0,0],[1,0]],"bulges":[0]}""", "bulges must have one number per vertex.")]
+    [InlineData("""{"type":"TEXT","content":"","position":[0,0]}""", "content can't be empty.")]
+    [InlineData("""{"type":"MTEXT","content":" \n ","position":[0,0]}""", "content can't be empty.")]
+    [InlineData("""{"type":"TEXT","content":"a\nb","position":[0,0]}""", "TEXT has one line: use MTEXT for several.")]
+    [InlineData("""{"type":"TEXT","content":"a","position":[0,0],"height":0}""", "height must be more than 0.")]
+    [InlineData("""{"type":"INSERT","block":"Porte","position":[0,0],"scale":[1,0,1]}""", "scale must be [x, y, z], without 0.")]
+    [InlineData("""{"type":"INSERT","block":"Porte","position":[0,0],"scale":[2,2]}""", "scale must be [x, y, z], without 0.")]
+    public void An_item_to_create_has_the_fields_of_its_type_and_valid_values(string json, string? expected) =>
+        Assert.Equal(expected, JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.NewEntity)!.Problem());
+
+    [Theory]
+    [InlineData("""{"type":"SPLINE"}""", "$.type")]
+    [InlineData("""{"type":1}""", "$.type")]
+    [InlineData("""{"type":"LINE","start":[0,0],"end":[1,1],"width":1}""", "width")]
+    [InlineData("""{"start":[0,0],"end":[1,1]}""", "type")]
+    [InlineData("""{"type":"INSERT","block":"A","position":[0,0],"attributes":[{"tag":"A"}]}""", "value")]
+    public void The_plugin_refuses_items_with_an_unknown_type_or_field(string json, string expected)
+    {
+        var error = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.NewEntity));
+
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_creation_request_reads_back_what_it_writes()
+    {
+        const string Json = """{"items":[{"type":"LWPOLYLINE","layer":"Murs","vertices":[[0,0],[1.5,0]],"closed":true},{"type":"INSERT","position":[0,0],"block":"Porte","attributes":[{"tag":"N","value":"1"}]}],"space":"Plan 1","createMissingLayers":true}""";
+
+        var creation = JsonSerializer.Deserialize(Json, ProtocolJsonContext.Default.EntityCreation)!;
+
+        Assert.Equal(EntityType.Lwpolyline, creation.Items[0].Type);
+        Assert.Equal(Json, JsonSerializer.Serialize(creation, ProtocolJsonContext.Default.EntityCreation));
+    }
+
+    [Theory]
+    [InlineData("ByLayer", (short)256)]
+    [InlineData(" BYBLOCK ", (short)0)]
+    [InlineData("red", (short)1)]
+    [InlineData("30", (short)30)]
+    public void An_entitys_color_can_also_be_ByLayer_or_ByBlock(string text, short expected) =>
+        Assert.Equal(((short?)expected, (byte)0, (byte)0, (byte)0), EntityFormat.ParseColor(text));
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("256")]
+    [InlineData("By Layer")]
+    public void Other_texts_arent_entity_colors(string text) => Assert.Null(EntityFormat.ParseColor(text));
+
+    [Fact]
+    public void A_true_color_stays_red_green_blue() =>
+        Assert.Equal(((short?)null, (byte)255, (byte)128, (byte)0), EntityFormat.ParseColor("255,128,0"));
+
+    [Fact]
+    public void Angles_are_given_in_degrees_and_set_in_radians() => Assert.Equal(Math.PI, EntityFormat.Radians(180), 12);
+
+    [Fact]
+    public void MText_contents_keep_backslashes_and_braces_and_start_a_paragraph_at_each_line_break() =>
+        Assert.Equal(
+            """C:\\Temp \{1\}\P2\P3\P4""",
+            EntityFormat.MTextContents("""C:\Temp {1}""" + "\r\n2\n3\r4"));
 }

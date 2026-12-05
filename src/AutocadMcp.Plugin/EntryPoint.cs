@@ -106,6 +106,7 @@ public sealed class EntryPoint : IExtensionApplication
         handlers.Add(EntityDetailsQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityDetailsQuery, GetEntities.Create());
         handlers.Add(EntityQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityQuery, QueryEntities.Create());
         handlers.Add(LayerChanges.Method, changesDrawing: true, ProtocolJsonContext.Default.LayerChanges, ManageLayers.Create(log.Write));
+        handlers.Add(EntityCreation.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityCreation, CreateEntities.Create(log.Write));
 
         queue = requests;
         dispatcher = handlers;

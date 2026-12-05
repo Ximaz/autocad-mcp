@@ -2,6 +2,346 @@
   "instructions": "Tools for the drawings open in AutoCAD on this computer. Each conversation works only in its own drawing (see use_drawing). AutoCAD must be running, with the autocad-mcp plugin loaded. When a tool fails, do what its message says.",
   "tools": [
     {
+      "name": "create_entities",
+      "title": "Create entities",
+      "description": "Creates lines, circles, arcs, lightweight polylines, texts, mtexts and block inserts in this conversation's drawing, up to 100,000 in one call. Each item has the fields that get_entities gives for its type. Each item is created or fails on its own, and the result gives the new entities' handles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The entities, created in this order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "LINE",
+                    "CIRCLE",
+                    "ARC",
+                    "LWPOLYLINE",
+                    "TEXT",
+                    "MTEXT",
+                    "INSERT"
+                  ]
+                },
+                "layer": {
+                  "description": "The current layer if missing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "color": {
+                  "description": "ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta, white, a color number from 1 to 255, or \"r,g,b\" for a true color. The current color if missing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 20
+                },
+                "linetype": {
+                  "description": "ByLayer, ByBlock or a linetype loaded in the drawing. The current linetype if missing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "start": {
+                  "description": "LINE. Every point is [x, y] or [x, y, z] in the drawing's coordinates (WCS).",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "end": {
+                  "description": "LINE.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "center": {
+                  "description": "CIRCLE and ARC.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "radius": {
+                  "description": "CIRCLE and ARC: more than 0.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "startAngle": {
+                  "description": "ARC, in degrees, counterclockwise from the X axis.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "endAngle": {
+                  "description": "ARC, in degrees, counterclockwise from the X axis.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "vertices": {
+                  "description": "LWPOLYLINE: 2 points or more, all with the same z.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "bulges": {
+                  "description": "LWPOLYLINE: the bulge of the segment after each vertex, 0 for a straight one. All straight if missing.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "closed": {
+                  "description": "LWPOLYLINE. False if missing.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "content": {
+                  "description": "TEXT (one line) and MTEXT: plain text.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "position": {
+                  "description": "TEXT: the start of its baseline. MTEXT: its top-left corner. INSERT: its insertion point.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "height": {
+                  "description": "TEXT and MTEXT: more than 0. The current text height if missing.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "rotation": {
+                  "description": "TEXT, MTEXT and INSERT, in degrees, counterclockwise from the X axis. 0 if missing.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "block": {
+                  "description": "INSERT: a block of the drawing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "scale": {
+                  "description": "INSERT: [x, y, z] scale factors, without 0. [1, 1, 1] if missing.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "attributes": {
+                  "description": "INSERT: values for some of the block's attributes. The others get the block's default values.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100000
+          },
+          "space": {
+            "description": "A layout's name, to draw on its sheet. Model space if missing.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 255
+          },
+          "createMissingLayers": {
+            "description": "Creates the missing layers, white and Continuous, instead of failing their items.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Items whose changes are in the drawing.",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Items that changed nothing, because of an error.",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Items that weren't done, because the call stopped first.",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failedItems": {
+            "description": "The first failed items, with their position in the call, from 0.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "version_mismatch",
+                    "not_ready",
+                    "drawing_closed",
+                    "connection_lost",
+                    "busy",
+                    "timeout",
+                    "cancelled",
+                    "invalid_arguments",
+                    "not_found",
+                    "unknown_method",
+                    "frame_too_large",
+                    "handler_failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "created": {
+            "description": "The first created objects, with the position of their item.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "ok",
+          "failed",
+          "skipped",
+          "failedItems",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Create entities",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "get_drawing_info",
       "title": "Get drawing info",
       "description": "Describes this conversation's drawing (see use_drawing): its file, units, extents, what model space contains, and how many layers, blocks and layouts it has. Also lists the open drawings. Use it first, to learn about the drawing before using other tools.",

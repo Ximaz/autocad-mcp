@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -216,3 +217,204 @@ public sealed record EntityDetails
     [Description("INSERT: the attribute values by tag, each cut to 1,000 characters.")]
     public IReadOnlyDictionary<string, string>? Attributes { get; init; }
 }
+
+/// <summary>The params of create_entities (TOOL-06): one chunk of the call's items.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityCreation
+{
+    public const string Method = "create_entities";
+
+    /// <summary>The most items in a call.</summary>
+    public const int MaxItems = 100_000;
+
+    public required IReadOnlyList<NewEntity> Items { get; init; }
+
+    /// <summary>A layout's name, or null for model space.</summary>
+    public string? Space { get; init; }
+
+    public bool CreateMissingLayers { get; init; }
+}
+
+/// <summary>
+/// One item of create_entities, with the fields that get_entities gives for its type. The server's
+/// tool takes it as it is, so its descriptions are in the tool's input schema.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record NewEntity
+{
+    // The fields of each type, the needed ones first. The others must be missing.
+    private static readonly Dictionary<EntityType, (string[] Needed, string[] Optional)> Fields = new()
+    {
+        [EntityType.Line] = (["start", "end"], []),
+        [EntityType.Circle] = (["center", "radius"], []),
+        [EntityType.Arc] = (["center", "radius", "startAngle", "endAngle"], []),
+        [EntityType.Lwpolyline] = (["vertices"], ["bulges", "closed"]),
+        [EntityType.Text] = (["content", "position"], ["height", "rotation"]),
+        [EntityType.Mtext] = (["content", "position"], ["height", "rotation"]),
+        [EntityType.Insert] = (["block", "position"], ["rotation", "scale", "attributes"]),
+    };
+
+    [JsonConverter(typeof(EntityTypeConverter))]
+    public required EntityType Type { get; init; }
+
+    [Description("The current layer if missing.")]
+    [MaxLength(255)]
+    public string? Layer { get; init; }
+
+    [Description("ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta, white, a color number from 1 to 255, or \"r,g,b\" for a true color. The current color if missing.")]
+    [MaxLength(20)]
+    public string? Color { get; init; }
+
+    [Description("ByLayer, ByBlock or a linetype loaded in the drawing. The current linetype if missing.")]
+    [MaxLength(255)]
+    public string? Linetype { get; init; }
+
+    [Description("LINE. Every point is [x, y] or [x, y, z] in the drawing's coordinates (WCS).")]
+    public IReadOnlyList<double>? Start { get; init; }
+
+    [Description("LINE.")]
+    public IReadOnlyList<double>? End { get; init; }
+
+    [Description("CIRCLE and ARC.")]
+    public IReadOnlyList<double>? Center { get; init; }
+
+    [Description("CIRCLE and ARC: more than 0.")]
+    public double? Radius { get; init; }
+
+    [Description("ARC, in degrees, counterclockwise from the X axis.")]
+    public double? StartAngle { get; init; }
+
+    [Description("ARC, in degrees, counterclockwise from the X axis.")]
+    public double? EndAngle { get; init; }
+
+    [Description("LWPOLYLINE: 2 points or more, all with the same z.")]
+    public IReadOnlyList<IReadOnlyList<double>>? Vertices { get; init; }
+
+    [Description("LWPOLYLINE: the bulge of the segment after each vertex, 0 for a straight one. All straight if missing.")]
+    public IReadOnlyList<double>? Bulges { get; init; }
+
+    [Description("LWPOLYLINE. False if missing.")]
+    public bool? Closed { get; init; }
+
+    [Description("TEXT (one line) and MTEXT: plain text.")]
+    public string? Content { get; init; }
+
+    [Description("TEXT: the start of its baseline. MTEXT: its top-left corner. INSERT: its insertion point.")]
+    public IReadOnlyList<double>? Position { get; init; }
+
+    [Description("TEXT and MTEXT: more than 0. The current text height if missing.")]
+    public double? Height { get; init; }
+
+    [Description("TEXT, MTEXT and INSERT, in degrees, counterclockwise from the X axis. 0 if missing.")]
+    public double? Rotation { get; init; }
+
+    [Description("INSERT: a block of the drawing.")]
+    [MaxLength(255)]
+    public string? Block { get; init; }
+
+    [Description("INSERT: [x, y, z] scale factors, without 0. [1, 1, 1] if missing.")]
+    public IReadOnlyList<double>? Scale { get; init; }
+
+    [Description("INSERT: values for some of the block's attributes. The others get the block's default values.")]
+    public IReadOnlyList<AttributeValue>? Attributes { get; init; }
+
+    /// <summary>What is wrong with the item, without looking at the drawing, or null.</summary>
+    public string? Problem()
+    {
+        var type = JsonNamingPolicy.SnakeCaseUpper.ConvertName(Type.ToString());
+        var given = new Dictionary<string, object?>
+        {
+            ["start"] = Start,
+            ["end"] = End,
+            ["center"] = Center,
+            ["radius"] = Radius,
+            ["startAngle"] = StartAngle,
+            ["endAngle"] = EndAngle,
+            ["vertices"] = Vertices,
+            ["bulges"] = Bulges,
+            ["closed"] = Closed,
+            ["content"] = Content,
+            ["position"] = Position,
+            ["height"] = Height,
+            ["rotation"] = Rotation,
+            ["block"] = Block,
+            ["scale"] = Scale,
+            ["attributes"] = Attributes,
+        };
+        var (needed, optional) = Fields[Type];
+        if (needed.Any(name => given[name] is null))
+        {
+            return $"{type} needs {string.Join(", ", needed)}.";
+        }
+
+        if (given.FirstOrDefault(field => field.Value is not null && !needed.Contains(field.Key) && !optional.Contains(field.Key)).Key is { } other)
+        {
+            return $"{type} has no {other}.";
+        }
+
+        return Point("start", Start) ?? Point("end", End) ?? Point("center", Center) ?? Point("position", Position)
+            ?? (Radius <= 0 ? "radius must be more than 0." : null)
+            ?? (Height <= 0 ? "height must be more than 0." : null)
+            ?? VerticesProblem()
+            ?? (Content is { } content && string.IsNullOrWhiteSpace(content) ? "content can't be empty." : null)
+            ?? (Type == EntityType.Text && Content!.AsSpan().IndexOfAny('\n', '\r') >= 0 ? "TEXT has one line: use MTEXT for several." : null)
+            ?? (Scale is { } scale && (scale.Count != 3 || scale.Contains(0)) ? "scale must be [x, y, z], without 0." : null);
+    }
+
+    private static string? Point(string name, IReadOnlyList<double>? point) =>
+        point is null or { Count: 2 or 3 } ? null : $"{name} must be [x, y] or [x, y, z].";
+
+    private string? VerticesProblem()
+    {
+        if (Vertices is null)
+        {
+            return null;
+        }
+
+        if (Vertices.Count < 2)
+        {
+            return "vertices must have 2 points or more.";
+        }
+
+        for (var i = 0; i < Vertices.Count; i++)
+        {
+            if (Point($"vertices[{i}]", Vertices[i]) is { } problem)
+            {
+                return problem;
+            }
+        }
+
+        if (Vertices.Select(vertex => vertex.Count == 3 ? vertex[2] : 0).Distinct().Count() > 1)
+        {
+            return "every vertex must have the same z: a LWPOLYLINE is flat.";
+        }
+
+        return Bulges is { } bulges && bulges.Count != Vertices.Count ? "bulges must have one number per vertex." : null;
+    }
+}
+
+/// <summary>One attribute value of an INSERT to create.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AttributeValue
+{
+    [MaxLength(255)]
+    public required string Tag { get; init; }
+
+    public required string Value { get; init; }
+}
+
+/// <summary>The types that create_entities makes. Written as their DXF name in JSON, like LWPOLYLINE.</summary>
+public enum EntityType
+{
+    Line,
+    Circle,
+    Arc,
+    Lwpolyline,
+    Text,
+    Mtext,
+    Insert,
+}
+
+/// <summary>On the property, for the same reason as <see cref="LayerActionConverter"/>.</summary>
+public sealed class EntityTypeConverter()
+    : JsonStringEnumConverter<EntityType>(JsonNamingPolicy.SnakeCaseUpper, allowIntegerValues: false);

@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using AutocadMcp.Protocol;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -13,6 +14,47 @@ internal static class EntityTools
 {
     /// <summary>The most types, and layers, in the counts of query_entities.</summary>
     public const int MaxCounts = 20;
+
+    [McpServerTool(
+        Name = "create_entities", Title = "Create entities", ReadOnly = false, Destructive = false, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description(
+        "Creates lines, circles, arcs, lightweight polylines, texts, mtexts and block inserts in this conversation's "
+        + "drawing, up to 100,000 in one call. Each item has the fields that get_entities gives for its type. "
+        + "Each item is created or fails on its own, and the result gives the new entities' handles.")]
+    public static async Task<BatchSummary> CreateEntities(
+        RequestContext<CallToolRequestParams> call,
+        [Description("The entities, created in this order.")]
+        [MinLength(1)]
+        [MaxLength(EntityCreation.MaxItems)]
+        IReadOnlyList<NewEntity> items,
+        IProgress<ProgressNotificationValue> progress,
+        [Description("A layout's name, to draw on its sheet. Model space if missing.")]
+        [MaxLength(255)]
+        string? space = null,
+        [Description("Creates the missing layers, white and Continuous, instead of failing their items.")]
+        bool createMissingLayers = false,
+        CancellationToken cancellationToken = default)
+    {
+        // Here, so that nothing is created if one item is wrong, and the message gives its position in the call.
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i].Problem() is { } problem)
+            {
+                throw new ToolException(ToolErrors.ValidationFailed, $"items[{i}]: {problem}");
+            }
+        }
+
+        return Results.Summarize(await Autocad.RunBatchAsync(
+            call,
+            EntityCreation.Method,
+            items,
+            chunk => JsonSerializer.SerializeToElement(
+                new EntityCreation { Items = chunk, Space = space, CreateMissingLayers = createMissingLayers },
+                ProtocolJsonContext.Default.EntityCreation),
+            progress,
+            cancellationToken));
+    }
 
     /// <summary>The most handles in a call of get_entities.</summary>
     public const int MaxHandles = 200;

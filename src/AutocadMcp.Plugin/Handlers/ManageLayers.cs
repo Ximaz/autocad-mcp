@@ -54,16 +54,7 @@ internal static class ManageLayers
                 return Refused($"A layer named {change.Name} already exists.");
             }
 
-            var created = new LayerTableRecord
-            {
-                Name = change.Name,
-                Color = Color.FromColorIndex(ColorMethod.ByAci, 7),
-                LinetypeObjectId = database.ContinuousLinetype,
-            };
-            layers.UpgradeOpen();
-            layers.Add(created);
-            transaction.AddNewlyCreatedDBObject(created, true);
-            Apply(change, created, linetypes);
+            Apply(change, AddLayer(change.Name, database, layers, transaction), linetypes);
             return ItemOutcome.Done;
         }
 
@@ -94,7 +85,23 @@ internal static class ManageLayers
 
     private static ItemOutcome Refused(string why) => ItemOutcome.Failed(ErrorCode.InvalidArguments, why);
 
-    private static string? InvalidName(string? name)
+    /// <summary>Adds a layer with AutoCAD's defaults: white, and Continuous.</summary>
+    [SuppressMessage("Reliability", "CA2000", Justification = "AddNewlyCreatedDBObject gives the new layer to the transaction, which disposes it.")]
+    internal static LayerTableRecord AddLayer(string name, Database database, LayerTable layers, Transaction transaction)
+    {
+        var layer = new LayerTableRecord
+        {
+            Name = name,
+            Color = Color.FromColorIndex(ColorMethod.ByAci, 7),
+            LinetypeObjectId = database.ContinuousLinetype,
+        };
+        layers.UpgradeOpen();
+        layers.Add(layer);
+        transaction.AddNewlyCreatedDBObject(layer, true);
+        return layer;
+    }
+
+    internal static string? InvalidName(string? name)
     {
         try
         {
