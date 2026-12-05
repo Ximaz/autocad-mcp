@@ -499,36 +499,71 @@ public sealed class PipeHostTests : IDisposable
         AssertEcho(2, await client.Connection.ReadAsync(token));
     }
 
+    // The clock doesn't move, so each request sends its first update and its last one.
     [Fact(Timeout = LimitMs)]
     public async Task Progress_arrives_in_order_and_stops_with_the_answer()
     {
         var token = TestContext.Current.CancellationToken;
         IProgress<Progress>? late = null;
-        await using var host = Start((request, _, progress) =>
-        {
-            late?.Report(new Progress { Done = 99, Total = 99 });
-            late = progress;
-            for (var i = 1; i <= 20; i++)
+        await using var host = Start(
+            (request, _, progress) =>
             {
-                progress.Report(new Progress { Done = i, Total = 20 });
-            }
+                late?.Report(new Progress { Done = 99, Total = 99 });
+                late = progress;
+                for (var i = 1; i <= 20; i++)
+                {
+                    progress.Report(new Progress { Done = i, Total = 20 });
+                }
 
-            return Task.FromResult(Echo(request));
-        });
+                return Task.FromResult(Echo(request));
+            },
+            new LogFileTests.Clock());
         await using var client = await ConnectAsync(token);
 
         // The second request reports progress for the first one, which must not be sent.
         for (var id = 1; id <= 2; id++)
         {
             await client.Connection.WriteAsync(Request(id), token);
-            for (var i = 1; i <= 20; i++)
+            foreach (var done in new[] { 1, 20 })
             {
-                var expected = new ProgressMessage { Id = id, Progress = new Progress { Done = i, Total = 20 } };
+                var expected = new ProgressMessage { Id = id, Progress = new Progress { Done = done, Total = 20 } };
                 Assert.Equal(expected, await client.Connection.ReadAsync(token));
             }
 
             AssertEcho(id, await client.Connection.ReadAsync(token));
         }
+    }
+
+    // PROTO-06: 1,000 updates in 2 s give one update every 500 ms, then the last one.
+    [Fact(Timeout = LimitMs)]
+    public async Task Progress_is_sent_at_most_every_500_ms_and_always_at_the_end()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var clock = new LogFileTests.Clock();
+        await using var host = Start(
+            (request, _, progress) =>
+            {
+                for (var i = 1; i <= 1000; i++)
+                {
+                    clock.UtcNow += TimeSpan.FromMilliseconds(2);
+                    progress.Report(new Progress { Done = i, Total = 1000 });
+                }
+
+                return Task.FromResult(Echo(request));
+            },
+            clock);
+        await using var client = await ConnectAsync(token);
+
+        await client.Connection.WriteAsync(Request(1), token);
+
+        // At 2 ms, 502 ms, 1,002 ms and 1,502 ms, then the last one at 2,000 ms.
+        foreach (var done in new[] { 1, 251, 501, 751, 1000 })
+        {
+            var expected = new ProgressMessage { Id = 1, Progress = new Progress { Done = done, Total = 1000 } };
+            Assert.Equal(expected, await client.Connection.ReadAsync(token));
+        }
+
+        AssertEcho(1, await client.Connection.ReadAsync(token));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -777,10 +812,10 @@ public sealed class PipeHostTests : IDisposable
                 PipeTransmissionMode.Byte,
                 Options);
 
-    private PipeHost Start(Handler handler)
+    private PipeHost Start(Handler handler, TimeProvider? time = null)
     {
         extraPipe ??= OpenExtraPipe(pipeName);
-        var host = new PipeHost(pipeName, Ack, handler, log.Enqueue);
+        var host = new PipeHost(pipeName, Ack, handler, log.Enqueue, time);
         host.Start();
         return host;
     }

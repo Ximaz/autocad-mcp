@@ -533,22 +533,25 @@ public sealed class PipeClientTests : IDisposable
         AssertError(ErrorCode.Timeout, await second);
     }
 
+    // The clock doesn't move, so each request sends its first update and its last one.
     [Fact(Timeout = LimitMs)]
     public async Task Each_request_gets_its_own_progress_in_order()
     {
         var token = TestContext.Current.CancellationToken;
         var bothStarted = new Barrier(2);
-        await using var host = Start((request, cancel, progress) =>
-        {
-            bothStarted.SignalAndWait(cancel);
-            var total = request.Params.GetInt32();
-            for (var i = 1; i <= total; i++)
+        await using var host = Start(
+            (request, cancel, progress) =>
             {
-                progress.Report(new Progress { Done = i, Total = total });
-            }
+                bothStarted.SignalAndWait(cancel);
+                var total = request.Params.GetInt32();
+                for (var i = 1; i <= total; i++)
+                {
+                    progress.Report(new Progress { Done = i, Total = total });
+                }
 
-            return Task.FromResult(PipeHostTests.Echo(request));
-        });
+                return Task.FromResult(PipeHostTests.Echo(request));
+            },
+            time: new LogFileTests.Clock());
         await using var client = NewClient();
         var updates = new[] { new Updates(), new Updates() };
 
@@ -559,8 +562,8 @@ public sealed class PipeClientTests : IDisposable
         };
         await Task.WhenAll(answers);
 
-        Assert.Equal(Enumerable.Range(1, 20).Select(i => (i, 20)), updates[0].Received);
-        Assert.Equal(Enumerable.Range(1, 30).Select(i => (i, 30)), updates[1].Received);
+        Assert.Equal([(1, 20), (20, 20)], updates[0].Received);
+        Assert.Equal([(1, 30), (30, 30)], updates[1].Received);
         bothStarted.Dispose();
     }
 
@@ -842,10 +845,10 @@ public sealed class PipeClientTests : IDisposable
         PipeHostTests.Hello,
         clientLog.Enqueue);
 
-    private PipeHost Start(Handler handler, HelloAck? ack = null)
+    private PipeHost Start(Handler handler, HelloAck? ack = null, TimeProvider? time = null)
     {
         extraPipe ??= PipeHostTests.OpenExtraPipe(pipeName);
-        var host = new PipeHost(pipeName, ack ?? PipeHostTests.Ack, handler, hostLog.Enqueue);
+        var host = new PipeHost(pipeName, ack ?? PipeHostTests.Ack, handler, hostLog.Enqueue, time);
         host.Start();
         return host;
     }

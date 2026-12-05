@@ -7,10 +7,15 @@ namespace AutocadMcp.Protocol;
 internal sealed class HostConnection(
     MessageConnection connection,
     Func<Request, CancellationToken, IProgress<Progress>, Task<Response>> handler,
-    Action<string> log)
+    Action<string> log,
+    TimeProvider time)
 {
     // For the last answers, if the client doesn't read them. The plugin has 2 seconds to stop.
     private static readonly TimeSpan CloseTimeLimit = TimeSpan.FromSeconds(1);
+
+    // PROTO-06: each request sends at most one update in this time, so a fast loop can't flood
+    // the pipe. Its last update (done = total) is always sent.
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(500);
 
     // The requests without an answer yet. Only the code that removes a request from here may
     // answer it, so each one gets a single answer. Also the lock for itself and for closed.
@@ -118,7 +123,7 @@ internal sealed class HostConnection(
         try
         {
             response = request.TimeoutMs > 0
-                ? await handler(request, cancellationToken, new Reporter(this, request.Id)).ConfigureAwait(false)
+                ? await handler(request, cancellationToken, new Reporter(this, request.Id, time)).ConfigureAwait(false)
                 : Response.Failure(request.Id, ErrorCode.InvalidArguments, "timeoutMs must be greater than 0.");
             response = response with { Id = request.Id };
         }
@@ -199,8 +204,11 @@ internal sealed class HostConnection(
         await connection.DisposeAsync().ConfigureAwait(false);
     }
 
-    private sealed class Reporter(HostConnection owner, long id) : IProgress<Progress>
+    private sealed class Reporter(HostConnection owner, long id, TimeProvider time) : IProgress<Progress>
     {
+        // When the last update was sent. Uses the owner's lock.
+        private long? sent;
+
         // Doesn't wait: handlers can call this on AutoCAD's main thread.
         public void Report(Progress value)
         {
@@ -210,6 +218,14 @@ internal sealed class HostConnection(
                 {
                     return;
                 }
+
+                var now = time.GetTimestamp();
+                if (value.Done < value.Total && sent is { } last && time.GetElapsedTime(last, now) < ProgressInterval)
+                {
+                    return;
+                }
+
+                sent = now;
             }
 
             _ = owner.TrySendAsync(new ProgressMessage { Id = id, Progress = value });
