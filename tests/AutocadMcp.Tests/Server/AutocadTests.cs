@@ -218,6 +218,12 @@ public sealed class AutocadTests : IAsyncDisposable
         // Each item's handle is its number, so each index must be the same number.
         Assert.Equal(98_999, result.Created.Count);
         Assert.All(result.Created, item => Assert.Equal(item.Index, Convert.ToInt32(item.Handle, 16)));
+
+        // The audit log names both drawings, once each, and the plugin's version (SRV-08).
+        var finished = AuditTests.ReadAudit(Path.Combine(folder, "audit"))[^1];
+        Assert.Equal("ok", finished["outcome"]!.GetValue<string>());
+        Assert.Equal([@"C:\Plans\A.dwg", "B.dwg"], finished["drawings"]!.AsArray().Select(name => name!.GetValue<string>()));
+        Assert.Equal("0.1.0", finished["plugin"]!.GetValue<string>());
     }
 
     [Fact(Timeout = LimitMs)]
@@ -249,6 +255,7 @@ public sealed class AutocadTests : IAsyncDisposable
             Assert.Equal(Enumerable.Range(3_000, 1_000), result.Failed.Select(item => item.Index));
             Assert.All(result.Failed, item => Assert.Equal(ErrorCode.Cancelled, item.Code));
             Assert.Empty(await server.StopAsync(token));
+            Assert.Equal("cancelled", AuditTests.ReadAudit(Path.Combine(folder, "audit"))[^1]["outcome"]!.GetValue<string>());
         }
     }
 
@@ -294,6 +301,11 @@ public sealed class AutocadTests : IAsyncDisposable
         var error = answer["_meta"]![ToolErrors.MetaKey]!;
         Assert.Equal("timeout", error["code"]!.GetValue<string>());
         Assert.Equal(1_000, error["details"]!["ok"]!.GetValue<int>());
+
+        // The audit log has the error's code and counts (SRV-08).
+        var finished = AuditTests.ReadAudit(Path.Combine(folder, "audit"))[^1];
+        Assert.Equal("timeout", finished["outcome"]!.GetValue<string>());
+        Assert.Equal("""{"total":3000,"ok":1000,"failed":1000,"skipped":1000}""", finished["items"]!.ToJsonString());
 
         // The plugin got the cancel, and no other request.
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
@@ -367,9 +379,11 @@ public sealed class AutocadTests : IAsyncDisposable
         [.. request.Params.GetProperty("items").EnumerateArray().Select(item => item.GetInt32())];
 
     // Like the plugin's batch runner. Item 3005 fails alone, and each handle is the item's number.
+    // The first half of the items are in a drawing, and the others in another.
     private static Response BatchAnswer(Request request, int[] items) => new()
     {
         Id = request.Id,
+        Drawing = items[0] < 50_000 ? @"C:\Plans\A.dwg" : "B.dwg",
         Result = JsonSerializer.SerializeToElement(
             new BatchResult
             {
@@ -421,7 +435,7 @@ public sealed class AutocadTests : IAsyncDisposable
                     ToolCatalogue.Tool(typeof(BatchTool), nameof(BatchTool.RunAsync), batch),
                 ]),
             findAutocad,
-            new Settings { Timeout = TimeSpan.FromSeconds(timeoutSeconds) });
+            new Settings { Timeout = TimeSpan.FromSeconds(timeoutSeconds), AuditFolder = Path.Combine(folder, "audit") });
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);
         return server;

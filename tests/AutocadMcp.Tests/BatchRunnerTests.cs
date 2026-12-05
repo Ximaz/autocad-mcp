@@ -39,6 +39,7 @@ public sealed class BatchRunnerTests
                 events.Add($"lock {drawing.Name}");
                 return new Unlock(() => events.Add($"unlock {drawing.Name}"));
             },
+            drawing => drawing.Name,
             log.Add);
         begin = drawing =>
         {

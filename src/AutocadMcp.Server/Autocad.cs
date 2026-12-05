@@ -36,6 +36,7 @@ internal static class Autocad
         var plugin = server.Services!.GetRequiredService<PipeClient>();
         var timeout = server.Services!.GetRequiredService<Settings>().Timeout;
         var response = await plugin.SendAsync(method, parameters, Milliseconds(timeout), progress: null, cancellationToken);
+        Audit.Used(response);
 
         // A cancelled call has no result.
         cancellationToken.ThrowIfCancellationRequested();
@@ -97,6 +98,7 @@ internal static class Autocad
             var offset = sent;
             var response = await plugin.SendAsync(
                 method, makeParams(chunk), Milliseconds(left), new Overall(forward, offset, items.Count), cancellationToken);
+            Audit.Used(response);
             sent += chunk.Length;
             if (response.Error is { } error)
             {

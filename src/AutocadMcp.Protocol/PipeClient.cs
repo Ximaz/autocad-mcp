@@ -21,15 +21,28 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
     // a timeout (like "busy"), so this gives it time to arrive.
     private static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(1);
 
-    // The lock for the four fields below it.
+    // The lock for the five fields below it.
     private readonly object gate = new();
     private Task<ClientConnection>? connecting;
     private ClientConnection? opened;
     private Task reading = Task.CompletedTask;
     private bool stopped;
+    private string? pluginVersion;
 
     private readonly CancellationTokenSource stopping = new();
     private long lastId;
+
+    /// <summary>The version of the plugin of the last connection, or null before the first one.</summary>
+    public string? PluginVersion
+    {
+        get
+        {
+            lock (gate)
+            {
+                return pluginVersion;
+            }
+        }
+    }
 
     /// <summary>
     /// Never sends a request twice, because that could change the drawing twice. After
@@ -140,13 +153,14 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
         {
             var pipeName = await FindPipeAsync().ConfigureAwait(false);
             var connection = new ClientConnection(pipeName, log);
-            await connection.OpenAsync(hello, stopping.Token).ConfigureAwait(false);
+            var ack = await connection.OpenAsync(hello, stopping.Token).ConfigureAwait(false);
             log($"Connected to {pipeName}.");
             var run = connection.RunAsync();
             lock (gate)
             {
                 opened = connection;
                 reading = run;
+                pluginVersion = ack.PluginVersion;
             }
 
             return connection;

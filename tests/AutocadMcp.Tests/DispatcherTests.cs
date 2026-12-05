@@ -31,6 +31,7 @@ public sealed class DispatcherTests
                 events.Add($"lock {drawing.Name}");
                 return new Unlock(() => events.Add($"unlock {drawing.Name}"));
             },
+            drawing => drawing.Name,
             log.Add);
     }
 
@@ -57,6 +58,7 @@ public sealed class DispatcherTests
         Assert.Equal(7, answer.Id);
         Assert.Equal(ErrorCode.UnknownMethod, answer.Error?.Code);
         Assert.Equal("Unknown method: Test", answer.Error?.Message);
+        Assert.Null(answer.Drawing);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -83,7 +85,7 @@ public sealed class DispatcherTests
         Assert.Same(active, context?.Drawing);
         Assert.Equal(cancel.Token, context?.CancellationToken);
         Assert.Same(progress, context?.Progress);
-        Assert.Equal(3, (await answer).Result?.GetDouble());
+        Assert.Equal((3, "A"), ((await answer).Result?.GetDouble(), (await answer).Drawing));
     }
 
     [Theory(Timeout = LimitMs)]

@@ -37,13 +37,14 @@ internal sealed class ClientConnection : IAsyncDisposable
     }
 
     /// <summary>Connects. If this fails, the pipe is closed.</summary>
-    public async Task OpenAsync(Hello hello, CancellationToken cancellationToken)
+    /// <returns>The plugin's answer to the handshake.</returns>
+    public async Task<HelloAck> OpenAsync(Hello hello, CancellationToken cancellationToken)
     {
         try
         {
             // If the pipe disappears, this keeps trying until the time limit.
             await pipe.ConnectAsync(ConnectTimeLimit, cancellationToken).ConfigureAwait(false);
-            await Handshake.ConnectAsync(connection, hello, cancellationToken).ConfigureAwait(false);
+            return await Handshake.ConnectAsync(connection, hello, cancellationToken).ConfigureAwait(false);
         }
         catch
         {

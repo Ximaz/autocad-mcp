@@ -34,6 +34,12 @@ internal static class ServerHost
         var shortVersion = version.Split('+')[0];
         log.DeleteOldFiles();
         log.Write($"Server {version}, .NET {Environment.Version}.");
+        settings ??= new Settings();
+        var audit = new Audit(settings, log, TimeProvider.System, version, Environment.ProcessId);
+        if (audit.Start() is { } problem)
+        {
+            await Console.Error.WriteLineAsync(problem);
+        }
 
         // Only connects for the first call that needs AutoCAD. Closed when the server stops, so
         // that the plugin knows at once.
@@ -47,7 +53,7 @@ internal static class ServerHost
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = StopTimeLimit);
         builder.Services.AddSingleton(autocad);
-        builder.Services.AddSingleton(settings ?? new Settings());
+        builder.Services.AddSingleton(settings);
 
         // Never below Information: at Trace, the SDK logs whole messages, with drawing content.
         // Only MCP messages go to stdout, so the console log goes to stderr. Clients can keep it in
@@ -64,6 +70,8 @@ internal static class ServerHost
         })
         .WithTools(ToolCatalogue.Tools)
         .WithRequestFilters(filters => filters
+            // Outside the others, so that it records their results.
+            .AddCallToolFilter(next => audit.Filter(autocad, next))
             .AddCallToolFilter(next => ToolErrors.Filter(log, next))
 
             // Inside ToolErrors.Filter, which makes their exceptions results.

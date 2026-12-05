@@ -39,11 +39,16 @@ internal sealed record HandlerContext<TDrawing>(
 /// <param name="queue">Runs the handlers.</param>
 /// <param name="getActiveDrawing">Called on the main thread. Null if no drawing is open.</param>
 /// <param name="lockDrawing">Called on the main thread. Disposing the result releases the lock.</param>
+/// <param name="nameOf">
+/// Called on the main thread. The drawing's full path, or its name if it was never saved. Each
+/// response gives it, for the server's audit log (SRV-08).
+/// </param>
 /// <param name="log">Can be called by several threads at once, and must never throw.</param>
 internal sealed class Dispatcher<TDrawing>(
     RequestQueue queue,
     Func<TDrawing?> getActiveDrawing,
     Func<TDrawing, IDisposable> lockDrawing,
+    Func<TDrawing, string> nameOf,
     Action<string> log)
     where TDrawing : class
 {
@@ -122,7 +127,11 @@ internal sealed class Dispatcher<TDrawing>(
         }
 
         HandlerContext<TDrawing>? context = null;
-        return queue.RunAsync(request, () => Protect(request, RunStep, cancellationToken), cancellationToken);
+        string? drawingName = null;
+        return queue.RunAsync(
+            request,
+            () => Protect(request, RunStep, cancellationToken) is { } response ? response with { Drawing = drawingName } : null,
+            cancellationToken);
 
         Response? ReadParams()
         {
@@ -153,6 +162,7 @@ internal sealed class Dispatcher<TDrawing>(
                 }
 
                 context = new HandlerContext<TDrawing>(request.Id, drawing, cancellationToken, progress);
+                drawingName = nameOf(drawing);
             }
             else if (drawing is null)
             {

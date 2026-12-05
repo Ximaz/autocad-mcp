@@ -29,7 +29,8 @@ public sealed class ServerHostTests : IDisposable
             new LogFile("server", folder, 1, TimeProvider.System),
             server => server
                 .WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-                .WithTools(tools));
+                .WithTools(tools),
+            settings: new Settings { AuditFolder = Path.Combine(folder, "audit") });
         await input.Writer.WriteAsync(
             Encoding.UTF8.GetBytes(
                 $$$$"""

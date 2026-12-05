@@ -273,6 +273,24 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Equal(0, server.ExitCode);
     }
 
+    // A file where the audit folder should be (SRV-08). Each call checks the folder again.
+    [Fact(Timeout = LimitMs)]
+    public async Task An_unwritable_audit_folder_is_reported_on_stderr_and_the_server_keeps_running()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var audit = Path.Combine(parent, "audit");
+        await File.WriteAllTextAsync(audit, "", token);
+        using var server = Start();
+        var errors = server.StandardError.ReadToEndAsync(token);
+
+        AssertIsOurServer((await AskAsync(server, 1, Initialize, token)).GetProperty("serverInfo"));
+        server.StandardInput.Close();
+        await server.WaitForExitAsync(token);
+
+        Assert.Equal(0, server.ExitCode);
+        Assert.Contains($"The audit log can't be written in {audit}: ", await errors, StringComparison.Ordinal);
+    }
+
     // Before anything else: nothing on stdout, and no log.
     [Fact(Timeout = LimitMs)]
     public async Task An_invalid_setting_stops_the_server_at_once_with_exit_code_2()
@@ -396,6 +414,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
     private void SetVariables(IDictionary<string, string?> environment, (string Name, string? Value)[] variables)
     {
         environment["AUTOCAD_MCP_LOG_DIR"] = logs;
+        environment["AUTOCAD_MCP_AUDIT_DIR"] = Path.Combine(Path.GetDirectoryName(logs)!, "audit");
 
         // The same .NET as the tests, which can be newer than .NET 10 outside CI.
         environment["DOTNET_ROOT"] = Path.GetFullPath(
