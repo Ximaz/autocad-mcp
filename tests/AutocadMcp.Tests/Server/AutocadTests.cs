@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AutocadMcp.Protocol;
 using AutocadMcp.Server;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -217,12 +218,6 @@ public sealed class AutocadTests : IAsyncDisposable
         // Each item's handle is its number, so each index must be the same number.
         Assert.Equal(98_999, result.Created.Count);
         Assert.All(result.Created, item => Assert.Equal(item.Index, Convert.ToInt32(item.Handle, 16)));
-
-        // One progress for the whole call, which ends at its total.
-        Progress[] updates = [.. batch.Updates];
-        Assert.All(updates, update => Assert.Equal(100_000, update.Total));
-        Assert.All(updates.Zip(updates.Skip(1)), pair => Assert.True(pair.First.Done < pair.Second.Done));
-        Assert.Equal(100_000, updates[^1].Done);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -255,6 +250,113 @@ public sealed class AutocadTests : IAsyncDisposable
             Assert.All(result.Failed, item => Assert.Equal(ErrorCode.Cancelled, item.Code));
             Assert.Empty(await server.StopAsync(token));
         }
+    }
+
+    // The plugin takes 300 ms for the first request and 10 s for the second, but the call may only take 1 s.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_batch_that_takes_too_long_is_cancelled_and_says_how_far_it_got()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        var secondLimitMs = 0;
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartPlugin(PipeHostTests.Ack, async (request, cancel, _) =>
+        {
+            if (Interlocked.Increment(ref requests) == 1)
+            {
+                await Task.Delay(300, cancel);
+                return BatchAnswer(request, Items(request));
+            }
+
+            secondLimitMs = request.TimeoutMs;
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), cancel);
+            }
+            finally
+            {
+                cancelled.TrySetResult();
+            }
+
+            return BatchAnswer(request, Items(request));
+        });
+        await using var server = await StartServerAsync(() => pipeName, token, timeoutSeconds: 1);
+
+        var answer = await server.SendAsync(BatchCall(2, 3_000), token);
+
+        Assert.True(answer!["isError"]!.GetValue<bool>());
+        Assert.Equal(
+            "AutoCAD did not finish within 1 s, so the rest was cancelled. Of the 3000 items, 1000 were done, "
+            + "0 failed, 1000 may have been done, and 1000 were not done. "
+            + "Check the drawing before trying again, so that nothing is done twice.",
+            Text(answer));
+        var error = answer["_meta"]![ToolErrors.MetaKey]!;
+        Assert.Equal("timeout", error["code"]!.GetValue<string>());
+        Assert.Equal(1_000, error["details"]!["ok"]!.GetValue<int>());
+
+        // The plugin got the cancel, and no other request.
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(2, Volatile.Read(ref requests));
+
+        // The limit is for the whole call: the second request only had what the first left.
+        Assert.InRange(secondLimitMs, 1, 700);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Progress_reaches_the_client_only_if_it_asked_for_it(bool asked)
+    {
+        var token = TestContext.Current.CancellationToken;
+        StartPlugin(PipeHostTests.Ack, (request, _, progress) =>
+        {
+            var items = Items(request);
+            progress.Report(new Progress { Done = items.Length, Total = items.Length });
+            return Task.FromResult(BatchAnswer(request, items));
+        });
+        await using var server = await StartServerAsync(() => pipeName, token);
+        var meta = asked ? ""","_meta":{"progressToken":"p1"}""" : "";
+
+        await server.WriteAsync(
+            $$$"""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"batch","arguments":{"count":3000}{{{meta}}} }}""",
+            token);
+        List<JsonNode> updates = [];
+        for (var message = await server.ReadAsync(token); message["id"] is null; message = await server.ReadAsync(token))
+        {
+            Assert.Equal("notifications/progress", message["method"]!.GetValue<string>());
+            updates.Add(message["params"]!);
+        }
+
+        if (!asked)
+        {
+            Assert.Empty(updates);
+            return;
+        }
+
+        // The first at once, the last always, and maybe the second, if it came 500 ms after the first.
+        Assert.All(updates, update => Assert.Equal(("p1", 3000), (update["progressToken"]!.GetValue<string>(), update["total"]!.GetValue<int>())));
+        Assert.Equal(1000, updates[0]["progress"]!.GetValue<int>());
+        Assert.Equal(3000, updates[^1]["progress"]!.GetValue<int>());
+        Assert.InRange(updates.Count, 2, 3);
+    }
+
+    [Fact]
+    public void Progress_is_sent_at_most_every_500_ms_and_always_at_the_end()
+    {
+        var clock = new LogFileTests.Clock();
+        var start = clock.UtcNow;
+        List<ProgressNotificationValue> sent = [];
+        var forward = Autocad.Forward(new Recorder(sent), clock);
+
+        foreach (var (ms, done) in (ReadOnlySpan<(int, int)>)[(0, 1), (100, 2), (600, 3), (700, 4), (750, 100)])
+        {
+            clock.UtcNow = start.AddMilliseconds(ms);
+            forward.Report(new Progress { Done = done, Total = 100 });
+        }
+
+        Assert.Equal([1f, 3f, 100f], sent.Select(value => value.Progress));
+        Assert.All(sent, value => Assert.Equal(100f, value.Total));
     }
 
     // The space keeps the interpolation's braces apart from the JSON's.
@@ -308,7 +410,8 @@ public sealed class AutocadTests : IAsyncDisposable
                 ? PipeHostTests.Echo(request)
                 : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
 
-    private async Task<ServerExchange> StartServerAsync(Func<string> findAutocad, CancellationToken token)
+    private async Task<ServerExchange> StartServerAsync(
+        Func<string> findAutocad, CancellationToken token, int timeoutSeconds = 10)
     {
         var server = new ServerExchange(
             folder,
@@ -317,7 +420,8 @@ public sealed class AutocadTests : IAsyncDisposable
                     ToolCatalogue.Tool(typeof(PluginTools), nameof(PluginTools.Run)),
                     ToolCatalogue.Tool(typeof(BatchTool), nameof(BatchTool.RunAsync), batch),
                 ]),
-            findAutocad);
+            findAutocad,
+            new Settings { Timeout = TimeSpan.FromSeconds(timeoutSeconds) });
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);
         return server;
@@ -348,30 +452,32 @@ public sealed class AutocadTests : IAsyncDisposable
     {
         [McpServerTool(Name = "run")]
         public static async Task<string> Run(McpServer server, string method, CancellationToken cancellationToken) =>
-            (await Autocad.RunAsync(server, method, JsonElement.Parse(Answer), 10_000, cancellationToken)).GetRawText();
+            (await Autocad.RunAsync(server, method, JsonElement.Parse(Answer), cancellationToken)).GetRawText();
     }
 
     // One per test, because the tests of a class run at the same time.
-    private sealed class BatchTool : IProgress<Progress>
+    private sealed class BatchTool
     {
         public TaskCompletionSource<BatchResult> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public ConcurrentQueue<Progress> Updates { get; } = new();
 
         /// <summary>Sends the numbers from 0 to count - 1 to the plugin's "batch" method.</summary>
         [McpServerTool(Name = "batch")]
-        public async Task<string> RunAsync(McpServer server, int count, CancellationToken cancellationToken)
+        public async Task<string> RunAsync(
+            McpServer server, int count, IProgress<ProgressNotificationValue> progress, CancellationToken cancellationToken)
         {
             Result.TrySetResult(await Autocad.RunBatchAsync(
                 server,
                 "batch",
                 [.. Enumerable.Range(0, count)],
                 chunk => JsonElement.Parse($$"""{"items":[{{string.Join(',', chunk)}}]}"""),
-                10_000,
-                this,
+                progress,
                 cancellationToken));
             return "done";
         }
+    }
 
-        public void Report(Progress value) => Updates.Enqueue(value);
+    private sealed class Recorder(List<ProgressNotificationValue> sent) : IProgress<ProgressNotificationValue>
+    {
+        public void Report(ProgressNotificationValue value) => sent.Add(value);
     }
 }

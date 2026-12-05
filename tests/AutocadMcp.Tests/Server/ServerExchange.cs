@@ -13,7 +13,9 @@ namespace AutocadMcp.Tests.Server;
 /// <param name="folder">For the server's log.</param>
 /// <param name="addTools">Adds the test tools.</param>
 /// <param name="findAutocad">Gives the name of the plugin's pipe.</param>
-internal sealed class ServerExchange(string folder, Action<IMcpServerBuilder> addTools, Func<string>? findAutocad = null)
+/// <param name="settings">By default, the defaults.</param>
+internal sealed class ServerExchange(
+    string folder, Action<IMcpServerBuilder> addTools, Func<string>? findAutocad = null, Settings? settings = null)
     : IAsyncDisposable
 {
     /// <summary>The first two messages of a 2025 client.</summary>
@@ -67,11 +69,16 @@ internal sealed class ServerExchange(string folder, Action<IMcpServerBuilder> ad
             run = ServerHost.RunAsync(
                 new LogFile("server", folder, 1, TimeProvider.System),
                 server => addTools(server.WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())),
-                findAutocad);
+                findAutocad,
+                settings);
         }
 
         await input.Writer.WriteAsync(Encoding.UTF8.GetBytes(message + "\n"), token);
     }
+
+    /// <summary>The next message from the server, like a notification.</summary>
+    public async Task<JsonNode> ReadAsync(CancellationToken token) =>
+        JsonNode.Parse((await answers!.ReadLineAsync(token))!)!;
 
     /// <summary>Stops the server, which waits for its calls, and returns the answers that weren't read.</summary>
     public async Task<IReadOnlyList<string>> StopAsync(CancellationToken token)

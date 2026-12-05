@@ -8,9 +8,6 @@ namespace AutocadMcp.Server;
 /// <summary>Tools about the whole drawing.</summary>
 internal static class DrawingTools
 {
-    // SRV-07 (#51) will make it configurable.
-    private const int TimeoutMs = 120_000;
-
     private static readonly JsonElement NoParams = JsonElement.Parse("{}");
 
     [McpServerTool(
@@ -22,7 +19,7 @@ internal static class DrawingTools
         + "Use it first, to learn about the drawing before using other tools.")]
     public static async Task<DrawingInfo> GetDrawingInfo(McpServer server, CancellationToken cancellationToken)
     {
-        var result = await Autocad.RunAsync(server, DrawingInfo.Method, NoParams, TimeoutMs, cancellationToken);
+        var result = await Autocad.RunAsync(server, DrawingInfo.Method, NoParams, cancellationToken);
         return result.Deserialize(ProtocolJsonContext.Default.DrawingInfo)
             ?? throw new InvalidOperationException("The plugin's result is null.");
     }
