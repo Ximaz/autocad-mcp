@@ -25,7 +25,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
     private const string GoodTool = """
         {"name":"good_tool","title":"Good tool","description":"Does one thing.",
          "inputSchema":{"type":"object","properties":{"point":{"type":["object","null"],"properties":{},"additionalProperties":false}},"additionalProperties":false},
-         "outputSchema":{"type":"object"},
+         "outputSchema":{"type":"object","properties":{"warnings":{"type":"array","items":{"type":"string"}}}},
          "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}
         """;
 
@@ -128,6 +128,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
     [InlineData("inputSchema.properties.point.additionalProperties", "true", "good_tool: an object in inputSchema allows other properties.")]
     [InlineData("inputSchema.properties.point.pattern", "\"^a$\"", "good_tool: the server doesn't check pattern in inputSchema.")]
     [InlineData("outputSchema", null, "good_tool: no outputSchema.")]
+    [InlineData("outputSchema.properties.warnings", null, "good_tool: outputSchema has no warnings.")]
     [InlineData("annotations.readOnlyHint", null, "good_tool: readOnlyHint isn't set.")]
     [InlineData("annotations.destructiveHint", null, "good_tool: destructiveHint isn't set.")]
     [InlineData("annotations.idempotentHint", null, "good_tool: idempotentHint isn't set.")]
@@ -248,6 +249,9 @@ public sealed partial class ToolCatalogueTests : IDisposable
                 : null;
             Check(keyword is null, $"{name}: the server doesn't check {keyword} in inputSchema.");
             Check(tool["outputSchema"] is JsonObject, $"{name}: no outputSchema.");
+            Check(
+                tool["outputSchema"] is not JsonObject || tool["outputSchema"]?["properties"]?["warnings"] is JsonObject,
+                $"{name}: outputSchema has no warnings.");
             foreach (var hint in (string[])["readOnlyHint", "destructiveHint", "idempotentHint"])
             {
                 Check(

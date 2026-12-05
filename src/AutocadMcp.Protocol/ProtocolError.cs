@@ -45,5 +45,5 @@ public enum ErrorCode
     HandlerFailed,
 }
 
-internal sealed class ErrorCodeConverter()
+public sealed class ErrorCodeConverter()
     : JsonStringEnumConverter<ErrorCode>(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false);
