@@ -1,7 +1,7 @@
 name: CI
 
-# Build and tests (CI-01), then the release files (CI-02). On a v* tag, a draft
-# release with those files (CI-03).
+# Build and tests (CI-01), then the release zip (CI-02). On a v* tag, a draft
+# release with that zip (CI-03).
 # "build" is a required check on main: renaming this job blocks every merge
 # until the branch ruleset is updated too.
 on:
@@ -93,7 +93,7 @@ jobs:
           dotnet test -c Release --no-build
           --logger "trx;LogFilePrefix=$TEST_CULTURE" --results-directory "$RUNNER_TEMP/TestResults"
           -- RunConfiguration.TreatNoTestsAsError=true
-      # The release files, made from this commit, with checks of the bundle's layout
+      # The release zip, made from this commit, with checks of the bundle's layout
       # (PKG-01) and of what AutoCAD loads (layer 3, TST-05). A release takes its
       # version from the tag, without the "v".
       - name: Package
@@ -101,10 +101,6 @@ jobs:
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: dotnet run build/Package.cs -- "$RUNNER_TEMP/release" ${TAG:+"${TAG#v}"}
-      - name: Check the checksums
-        shell: bash
-        working-directory: ${{ runner.temp }}/release
-        run: sha256sum -c SHA256SUMS
       # Layer 3 (TST-06): the exe from the release's bundle, in a bare Windows container
       # with no network and no .NET installed. Docker starts with the runner, sometimes
       # after the job does: Start-Service waits for it.
@@ -113,12 +109,18 @@ jobs:
         run: |
           Start-Service docker
           dotnet run build/OfflineRun.cs -- "$env:RUNNER_TEMP/release"
-      # overwrite: a re-run replaces them with its own.
-      - name: Upload the release files
+      # PKG-02: the installer from the release zip, run like a user would (the runner is an
+      # administrator): a refusal while AutoCAD runs, an install, an upgrade, then the uninstall.
+      - name: Install run
+        shell: pwsh
+        run: dotnet run build/InstallRun.cs -- "$env:RUNNER_TEMP/release"
+      # archive: false: the artifact is the zip itself, not a zip of it, and takes its name.
+      # overwrite: a re-run replaces it with its own.
+      - name: Upload the release zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files
-          path: ${{ runner.temp }}/release/
+          path: ${{ runner.temp }}/release/autocad-mcp.zip
+          archive: false
           if-no-files-found: error
           overwrite: true
       # The attempt number: "Re-run failed jobs" would otherwise reuse the name, and fail.
@@ -132,7 +134,7 @@ jobs:
             ${{ runner.temp }}/autocad-mcp-tests-*/
           if-no-files-found: ignore
 
-  # On a v* tag (CI-03): a draft release with the files that "build" made and checked.
+  # On a v* tag (CI-03): a draft release with the zip that "build" made and checked.
   # Only maintainers see drafts: they complete the checklist, then publish. Its own job,
   # so that only this one can write to the repository.
   release:
@@ -144,10 +146,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # skip-decompress: otherwise the action extracts a zip that it downloads.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          name: autocad-mcp.zip
           path: release
+          skip-decompress: true
       # The notes: this checklist, then GitHub's list of the pull requests merged since
       # the previous tag, whose titles are the conventional commits. A version with a
       # suffix, like 1.0.0-rc.1, is a pre-release.
@@ -162,5 +166,5 @@ jobs:
         run: |
           prerelease=false
           if [[ $TAG == *-* ]]; then prerelease=true; fi
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+          gh release create "$TAG" release/autocad-mcp.zip --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --prerelease="$prerelease" --generate-notes --notes "$CHECKLIST"

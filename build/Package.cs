@@ -1,12 +1,13 @@
 #:property PublishAot=false
 #:property RestorePackagesWithLockFile=false
 
-// Makes the release files (CI-02). From the repository's root:
+// Makes the release zip (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder> [version]
 // A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
-// The folder gets AutocadMcp.bundle.zip, THIRD-PARTY-NOTICES.txt, opencode.jsonc (PKG-03) and
-// SHA256SUMS. The server exe is only inside the bundle, where users run it from. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
-// would load (TST-05), fails CI.
+// The folder gets autocad-mcp.zip, the only release file (PKG-02). The zip has one folder,
+// autocad-mcp, with install.cmd, THIRD-PARTY-NOTICES.txt, SHA256SUMS and the bundle. The server
+// exe and the OpenCode template (PKG-03) are only in the bundle. The script checks what it makes,
+// so a wrong bundle, or a dependency that AutoCAD would load (TST-05), fails CI.
 // PublishAot=false: otherwise this script's own restore would need packages for the current
 // platform. It uses no package, so it needs no lock file.
 
@@ -24,12 +25,19 @@ using System.Xml.Linq;
 const string Server = "AutocadMcp.Server.exe";
 const string Notices = "THIRD-PARTY-NOTICES.txt";
 const string Bundle = "AutocadMcp.bundle";
+const string Sums = "SHA256SUMS";
 
-// The bundle's layout, from PKG-01 (#36), with the notices of the exe that it contains.
+// The zip's name, and its one folder: extracting it never spreads files where it is.
+const string Root = "autocad-mcp";
+
+// The bundle's layout, from PKG-01 (#36), with the notices of the exe that it contains. install.cmd
+// copies it whole, so it also has the uninstaller (PKG-02) and the OpenCode template (PKG-03).
 string[] layout =
 [
     "PackageContents.xml",
     Notices,
+    "uninstall.cmd",
+    "opencode.jsonc",
     "Contents/Windows/AutocadMcp.Plugin.dll",
     "Contents/Windows/AutocadMcp.Protocol.dll",
     "Contents/Server/AutocadMcp.Server.exe",
@@ -107,55 +115,86 @@ void Package()
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Plugin.dll"), [.. dotnet, "AcDbMgd", "AcCoreMgd", "AutocadMcp.Protocol"]);
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Protocol.dll"), dotnet);
 
-    File.WriteAllText(Path.Combine(output, Notices), NoticesText());
-    File.Copy("build/opencode.jsonc", Path.Combine(output, "opencode.jsonc"));
+    var notices = Path.Combine(work, Notices);
+    File.WriteAllText(notices, NoticesText());
 
-    // Where each file of the bundle comes from. The check below compares the zip with the layout.
-    var bundle = new Dictionary<string, string>
+    // cmd misreads some scripts with Unix line endings. .gitattributes gives them Windows ones.
+    foreach (var script in new[] { "build/install.cmd", "build/uninstall.cmd" })
     {
-        ["PackageContents.xml"] = Path.Combine(plugin, "PackageContents.xml"),
-        [Notices] = Path.Combine(output, Notices),
-        ["Contents/Windows/AutocadMcp.Plugin.dll"] = Path.Combine(plugin, "AutocadMcp.Plugin.dll"),
-        ["Contents/Windows/AutocadMcp.Protocol.dll"] = Path.Combine(plugin, "AutocadMcp.Protocol.dll"),
-        ["Contents/Server/AutocadMcp.Server.exe"] = Path.Combine(published, Server),
+        Check(!Regex.IsMatch(File.ReadAllText(script), "(?<!\r)\n"), $"{script} must have Windows line endings (CRLF).");
+    }
+
+    // Where each file comes from, by its path in the zip's folder. The check below compares the
+    // zip with the layout.
+    var release = new Dictionary<string, string>
+    {
+        ["install.cmd"] = "build/install.cmd",
+        [Notices] = notices,
+        [$"{Bundle}/PackageContents.xml"] = Path.Combine(plugin, "PackageContents.xml"),
+        [$"{Bundle}/{Notices}"] = notices,
+        [$"{Bundle}/uninstall.cmd"] = "build/uninstall.cmd",
+        [$"{Bundle}/opencode.jsonc"] = "build/opencode.jsonc",
+        [$"{Bundle}/Contents/Windows/AutocadMcp.Plugin.dll"] = Path.Combine(plugin, "AutocadMcp.Plugin.dll"),
+        [$"{Bundle}/Contents/Windows/AutocadMcp.Protocol.dll"] = Path.Combine(plugin, "AutocadMcp.Protocol.dll"),
+        [$"{Bundle}/Contents/Server/AutocadMcp.Server.exe"] = Path.Combine(published, Server),
     };
-    var zipPath = Path.Combine(output, $"{Bundle}.zip");
+
+    // Every other file, in the format of sha256sum -c.
+    var sums = new StringBuilder();
+    foreach (var (entry, file) in release.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+    {
+        using var stream = File.OpenRead(file);
+        sums.Append(Convert.ToHexStringLower(SHA256.HashData(stream))).Append("  ").Append(entry).Append('\n');
+    }
+
+    release[Sums] = Path.Combine(work, Sums);
+    File.WriteAllText(release[Sums], sums.ToString());
+
+    var zipPath = Path.Combine(output, $"{Root}.zip");
     using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
     {
-        foreach (var (entry, file) in bundle)
+        foreach (var (entry, file) in release)
         {
-            zip.CreateEntryFromFile(file, $"{Bundle}/{entry}", CompressionLevel.Optimal);
+            zip.CreateEntryFromFile(file, $"{Root}/{entry}", CompressionLevel.Optimal);
         }
     }
 
-    CheckBundle(zipPath, version);
-
-    var sums = new StringBuilder();
-    foreach (var file in Directory.GetFiles(output).Order(StringComparer.Ordinal))
-    {
-        using var stream = File.OpenRead(file);
-        sums.Append(Convert.ToHexStringLower(SHA256.HashData(stream))).Append("  ").Append(Path.GetFileName(file)).Append('\n');
-    }
-
-    File.WriteAllText(Path.Combine(output, "SHA256SUMS"), sums.ToString());
+    CheckRelease(zipPath, version);
     Console.Write(sums);
 }
 
-// What PKG-01 (#36) asks of the bundle, read from the zip that is shipped.
-void CheckBundle(string zipPath, string version)
+// What PKG-01 (#36) asks of the bundle, and SHA256SUMS, read from the zip that is shipped.
+void CheckRelease(string zipPath, string version)
 {
     using var zip = ZipFile.OpenRead(zipPath);
     var entries = zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal).ToList();
-    var expected = layout.Select(entry => $"{Bundle}/{entry}").Order(StringComparer.Ordinal).ToList();
-    Check(entries.SequenceEqual(expected), $"The bundle has: {string.Join(", ", entries)}");
+    var expected = layout.Select(entry => $"{Root}/{Bundle}/{entry}")
+        .Append($"{Root}/install.cmd")
+        .Append($"{Root}/{Notices}")
+        .Append($"{Root}/{Sums}")
+        .Order(StringComparer.Ordinal)
+        .ToList();
+    Check(entries.SequenceEqual(expected), $"The zip has: {string.Join(", ", entries)}");
 
-    using var stream = zip.GetEntry($"{Bundle}/PackageContents.xml")!.Open();
+    using (var reader = new StreamReader(zip.GetEntry($"{Root}/{Sums}")!.Open()))
+    {
+        var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split("  ", 2)).ToList();
+        var listed = lines.Select(line => $"{Root}/{line[1]}").Order(StringComparer.Ordinal);
+        Check(listed.SequenceEqual(entries.Where(entry => entry != $"{Root}/{Sums}")), $"{Sums} doesn't list every other file once.");
+        foreach (var line in lines)
+        {
+            using var file = zip.GetEntry($"{Root}/{line[1]}")!.Open();
+            Check(Convert.ToHexStringLower(SHA256.HashData(file)) == line[0], $"{Sums} has the wrong hash for {line[1]}.");
+        }
+    }
+
+    using var stream = zip.GetEntry($"{Root}/{Bundle}/PackageContents.xml")!.Open();
     var package = XDocument.Load(stream).Root!;
     var appVersion = package.Attribute("AppVersion")?.Value;
     Check(appVersion == version, $"PackageContents.xml has AppVersion {appVersion}, but the version is {version}.");
     foreach (var module in package.Descendants().Select(element => element.Attribute("ModuleName")?.Value).OfType<string>())
     {
-        Check(entries.Contains($"{Bundle}/{module.TrimStart('.', '/')}"), $"PackageContents.xml refers to {module}, which isn't in the bundle.");
+        Check(entries.Contains($"{Root}/{Bundle}/{module.TrimStart('.', '/')}"), $"PackageContents.xml refers to {module}, which isn't in the bundle.");
     }
 }
 
