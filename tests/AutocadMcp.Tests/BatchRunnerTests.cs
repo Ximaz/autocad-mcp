@@ -34,6 +34,7 @@ public sealed class BatchRunnerTests
         dispatcher = new Dispatcher<Drawing>(
             queue,
             () => active,
+            () => [],
             drawing =>
             {
                 events.Add($"lock {drawing.Name}");
@@ -91,7 +92,7 @@ public sealed class BatchRunnerTests
         AssertResult(await answer, total: 10, ok: 10);
     }
 
-    // Each step also takes the first drawing, even if the user switches to another.
+    // Each step uses the request's drawing, even if the user switches to another.
     [Fact(Timeout = LimitMs)]
     public async Task A_failed_slice_is_undone_then_its_items_are_done_one_by_one_in_the_first_drawing()
     {
@@ -320,6 +321,7 @@ public sealed class BatchRunnerTests
                 Id = 7,
                 Method = "batch",
                 Params = JsonSerializer.SerializeToElement(new BatchParams { Count = count }, BatchRunnerTestsJsonContext.Default.BatchParams),
+                DrawingId = dispatcher.IdOf(new Drawing("A")),
                 TimeoutMs = 600_000,
             },
             new Updates(progress),

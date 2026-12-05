@@ -7,7 +7,8 @@ namespace AutocadMcp.Protocol;
 public static class Handshake
 {
     /// <summary>Must be the same on both sides. Add 1 for each breaking change.</summary>
-    public const int ProtocolVersion = 1;
+    /// <remarks>2: requests name their drawing (SRV-12). A plugin of version 1 would use the active one.</remarks>
+    public const int ProtocolVersion = 2;
 
     // For the whole exchange, on each side.
     private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(5);

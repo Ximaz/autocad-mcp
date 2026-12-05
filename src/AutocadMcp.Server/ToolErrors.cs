@@ -22,6 +22,7 @@ internal static partial class ToolErrors
     public const string ValidationFailed = "validation_failed";
     public const string ReadOnlyMode = "readonly_mode";
     public const string AuditUnavailable = "audit_unavailable";
+    public const string NoDrawing = "no_drawing";
     public const string InternalError = "internal_error";
 
     public const string MetaKey = "io.github.ximaz.autocad-mcp/error";
@@ -44,6 +45,13 @@ internal static partial class ToolErrors
         [ReadOnlyMode] =
             "This server is in read-only mode, so nothing was changed. Only the user can turn it off, so tell them.",
         [AuditUnavailable] = "{0} Nothing was changed. Only the user can fix this, so tell them.",
+
+        // SRV-12. TOOL-11 (#63) replaces "Otherwise, ask" with new_drawing, and adds open_drawing.
+        [NoDrawing] =
+            "{0} If the user named a drawing that is open in AutoCAD, or asked for the one selected there, "
+            + "call use_drawing with its name or \"selected\". Otherwise, ask the user which drawing to use: "
+            + "if you worked in one earlier, ask whether to continue in it.",
+        [NameOf(ErrorCode.DrawingClosed)] = "{0} Ask the user which drawing to use now, then call use_drawing.",
 
         // The request may have run.
         [NameOf(ErrorCode.ConnectionLost)] = "{0} " + CheckFirst,

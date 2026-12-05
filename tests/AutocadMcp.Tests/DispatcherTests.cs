@@ -17,6 +17,7 @@ public sealed class DispatcherTests
     private readonly Dispatcher<Drawing> dispatcher;
     private readonly List<string> events = [];
     private readonly List<string> log = [];
+    private readonly List<Drawing> open = [new("A"), new("B")];
     private Drawing? active = new("A");
     private bool ready = true;
 
@@ -26,6 +27,7 @@ public sealed class DispatcherTests
         dispatcher = new Dispatcher<Drawing>(
             queue,
             () => active,
+            () => open,
             drawing =>
             {
                 events.Add($"lock {drawing.Name}");
@@ -36,14 +38,14 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void Methods_are_the_names_of_the_handlers()
+    public void Methods_are_the_names_of_the_handlers_and_list_drawings()
     {
-        Assert.Empty(dispatcher.Methods);
+        Assert.Equal([DrawingList.Method], dispatcher.Methods);
 
         Add("first", (_, context) => Done(context));
         Add("second", (_, context) => Done(context));
 
-        Assert.Equal(["first", "second"], dispatcher.Methods);
+        Assert.Equal(["first", "second", DrawingList.Method], dispatcher.Methods);
         Assert.Throws<ArgumentException>(() => Add("first", (_, context) => Done(context)));
     }
 
@@ -75,17 +77,18 @@ public sealed class DispatcherTests
             return new Response { Id = c.RequestId, Result = JsonSerializer.SerializeToElement(p.Size * 2) };
         });
 
-        var answer = dispatcher.RunAsync(NewRequest("test", """{"name":"a","size":1.5}"""), progress, cancel.Token);
+        // The request's drawing, not the active one.
+        var answer = dispatcher.RunAsync(NewRequest("test", """{"name":"a","size":1.5}""", "B"), progress, cancel.Token);
         Assert.Null(parameters);
         queue.RunNext();
 
         Assert.Equal(Environment.CurrentManagedThreadId, thread);
         Assert.Equal(("a", 1.5), (parameters?.Name, parameters?.Size));
         Assert.Equal(7, context?.RequestId);
-        Assert.Same(active, context?.Drawing);
+        Assert.Equal(new Drawing("B"), context?.Drawing);
         Assert.Equal(cancel.Token, context?.CancellationToken);
         Assert.Same(progress, context?.Progress);
-        Assert.Equal((3, "A"), ((await answer).Result?.GetDouble(), (await answer).Drawing));
+        Assert.Equal((3, "B"), ((await answer).Result?.GetDouble(), (await answer).Drawing));
     }
 
     [Theory(Timeout = LimitMs)]
@@ -117,17 +120,49 @@ public sealed class DispatcherTests
     }
 
     [Fact(Timeout = LimitMs)]
-    public async Task Without_a_drawing_the_handler_does_not_run()
+    public async Task Without_a_drawing_or_with_a_closed_one_the_handler_does_not_run()
     {
-        active = null;
         Add("test", changesDrawing: true, (_, context) => Done(context));
+        var without = NewRequest("test") with { DrawingId = null };
+        var closed = NewRequest("test");
+        dispatcher.DrawingClosing(new Drawing("A"));
 
-        var answer = RunAsync(NewRequest("test"), TestContext.Current.CancellationToken);
+        // Refused at once, even if AutoCAD is busy.
+        ready = false;
+        var refused = await RunAsync(without, TestContext.Current.CancellationToken);
+        ready = true;
+        var answer = RunAsync(closed, TestContext.Current.CancellationToken);
         queue.RunNext();
 
-        Assert.Equal(ErrorCode.NotReady, (await answer).Error?.Code);
-        Assert.Equal("No drawing is open in AutoCAD.", (await answer).Error?.Message);
+        Assert.Equal((ErrorCode.InvalidArguments, "test needs the ID of a drawing."), (refused.Error?.Code, refused.Error?.Message));
+        Assert.Equal(
+            (ErrorCode.DrawingClosed, "The request's drawing isn't open in AutoCAD."),
+            ((await answer).Error?.Code, (await answer).Error?.Message));
         Assert.Empty(events);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task list_drawings_gives_each_open_drawing_an_ID_that_is_never_used_again()
+    {
+        var token = TestContext.Current.CancellationToken;
+        active = new Drawing("B");
+
+        var first = await ListAsync(token);
+        var again = await ListAsync(token);
+        dispatcher.DrawingClosing(new Drawing("A"));
+        var reopened = await ListAsync(token);
+        open.Clear();
+        var none = await ListAsync(token);
+
+        Assert.Equal([("A", false), ("B", true)], first.Select(drawing => (drawing.Name, drawing.Active)));
+        Assert.All(first, drawing => Assert.Matches("^[0-9a-f]{32}$", drawing.Id));
+        Assert.NotEqual(first[0].Id, first[1].Id);
+        Assert.Equal(first, again);
+
+        // A new drawing can get a closed one's address in AutoCAD, and so be equal to it.
+        Assert.NotEqual(first[0].Id, reopened[0].Id);
+        Assert.Equal(first[1], reopened[1]);
+        Assert.Empty(none);
     }
 
     [Fact(Timeout = LimitMs)]
@@ -300,21 +335,20 @@ public sealed class DispatcherTests
     }
 
     [Fact(Timeout = LimitMs)]
-    public async Task A_request_keeps_its_first_drawing()
+    public async Task A_request_runs_in_its_drawing_whichever_is_active()
     {
-        // The drawing is chosen when the request starts, not when it arrives.
         AddSteps(3, changesDrawing: true);
-        var answer = RunAsync(NewRequest("test"), TestContext.Current.CancellationToken);
-        active = new Drawing("B");
+        var answer = RunAsync(NewRequest("test", drawing: "B"), TestContext.Current.CancellationToken);
         queue.RunNext();
 
         active = new Drawing("C");
         queue.RunNext();
         active = null;
-        dispatcher.DrawingClosing(new Drawing("C"));
+        dispatcher.DrawingClosing(new Drawing("A"));
         queue.RunNext();
 
         Assert.Null((await answer).Error);
+        Assert.Equal("B", (await answer).Drawing);
         Assert.Equal(
             ["lock B", "step in B", "unlock B", "lock B", "step in B", "unlock B", "lock B", "step in B", "unlock B"],
             events);
@@ -326,13 +360,14 @@ public sealed class DispatcherTests
     public async Task If_the_drawing_is_closed_the_request_stops(bool changesDrawing, string expected)
     {
         AddSteps(2, changesDrawing);
-        var answer = RunAsync(NewRequest("test"), TestContext.Current.CancellationToken);
+        var request = NewRequest("test");
+        var answer = RunAsync(request, TestContext.Current.CancellationToken);
         queue.RunNext();
 
         // Another object for the same drawing. The new one has the same name, like a new drawing
         // that gets the old one's address in AutoCAD: it must not be mistaken for it.
         dispatcher.DrawingClosing(new Drawing("A"));
-        active = new Drawing("A");
+        var reopened = NewRequest("test");
         events.Clear();
         queue.RunNext();
 
@@ -340,15 +375,15 @@ public sealed class DispatcherTests
         Assert.Equal(7, (await answer).Id);
         Assert.Equal(ErrorCode.HandlerFailed, (await answer).Error?.Code);
         Assert.Equal(expected, (await answer).Error?.Message);
+        Assert.NotEqual(request.DrawingId, reopened.DrawingId);
 
-        // The next request still works, in the new drawing.
-        answer = RunAsync(NewRequest("test"), TestContext.Current.CancellationToken);
-        active = new Drawing("B");
+        // A request for the new drawing works.
+        answer = RunAsync(reopened, TestContext.Current.CancellationToken);
         queue.RunNext();
         queue.RunNext();
 
         Assert.Null((await answer).Error);
-        Assert.Equal(2, events.Count(e => e == "step in B"));
+        Assert.Equal(2, events.Count(e => e == "step in A"));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -380,16 +415,26 @@ public sealed class DispatcherTests
 
     private static Response Done(HandlerContext<Drawing> context) => new() { Id = context.RequestId };
 
-    private static Request NewRequest(string method, string json = """{"name":"a"}""") => new()
+    private Request NewRequest(string method, string json = """{"name":"a"}""", string drawing = "A") => new()
     {
         Id = 7,
         Method = method,
         Params = JsonSerializer.Deserialize<JsonElement>(json),
+        DrawingId = dispatcher.IdOf(new Drawing(drawing)),
         TimeoutMs = 600_000,
     };
 
     private Task<Response> RunAsync(Request request, CancellationToken cancellationToken) =>
         dispatcher.RunAsync(request, new NoProgress(), cancellationToken);
+
+    private async Task<IReadOnlyList<ListedDrawing>> ListAsync(CancellationToken cancellationToken)
+    {
+        var answer = RunAsync(
+            new Request { Id = 8, Method = DrawingList.Method, Params = JsonSerializer.Deserialize<JsonElement>("{}"), TimeoutMs = 600_000 },
+            cancellationToken);
+        queue.RunNext();
+        return (await answer).Result!.Value.Deserialize(ProtocolJsonContext.Default.DrawingList)!.Drawings;
+    }
 
     private void Add(string method, Handler<TestParams, Drawing> handler) =>
         Add(method, changesDrawing: false, handler);

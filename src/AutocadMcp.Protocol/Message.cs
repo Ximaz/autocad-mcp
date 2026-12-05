@@ -97,6 +97,12 @@ public sealed record Request : Message, IJsonOnDeserialized
     /// <summary>A JSON object, checked by the method's handler.</summary>
     public required JsonElement Params { get; init; }
 
+    /// <summary>
+    /// The ID of the drawing to run in, from <see cref="DrawingList"/> (SRV-12). Only methods
+    /// that use no drawing, like <see cref="DrawingList.Method"/>, run without it.
+    /// </summary>
+    public string? DrawingId { get; init; }
+
     /// <summary>The plugin abandons the work after this time.</summary>
     public required int TimeoutMs { get; init; }
 

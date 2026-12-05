@@ -27,6 +27,9 @@ public enum ErrorCode
     /// <summary>The request did not run.</summary>
     NotReady,
 
+    /// <summary>The request did not run: its drawing isn't open (SRV-12).</summary>
+    DrawingClosed,
+
     /// <summary>
     /// The request may have run, so sending it again could change the drawing twice. Only the
     /// server's end of the pipe uses it: it is never sent.

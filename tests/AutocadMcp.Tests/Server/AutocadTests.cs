@@ -6,6 +6,7 @@ using AutocadMcp.Protocol;
 using AutocadMcp.Server;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -188,9 +189,11 @@ public sealed class AutocadTests : IAsyncDisposable
     {
         var token = TestContext.Current.CancellationToken;
         var sizes = new ConcurrentQueue<int>();
+        var drawings = new ConcurrentQueue<string?>();
         StartPlugin(PipeHostTests.Ack, (request, _, progress) =>
         {
             sizes.Enqueue(request.Params.GetRawText().Length);
+            drawings.Enqueue(request.DrawingId);
             var items = Items(request);
             if (items.Contains(37_000))
             {
@@ -209,6 +212,9 @@ public sealed class AutocadTests : IAsyncDisposable
         Assert.Equal(100, sizes.Count);
         Assert.All(sizes, size => Assert.InRange(size, 1, 64 * 1024));
         Assert.Equal((100_000, 98_999, 0), (result.Total, result.Ok, result.Skipped));
+
+        // All in the conversation's drawing (SRV-12).
+        Assert.All(drawings, drawing => Assert.Equal(BatchTool.DrawingId, drawing));
 
         // The item that failed alone, then all the items of the request that failed.
         Assert.Equal([3_005, .. Enumerable.Range(37_000, 1_000)], result.Failed.Select(item => item.Index));
@@ -257,6 +263,31 @@ public sealed class AutocadTests : IAsyncDisposable
             Assert.Empty(await server.StopAsync(token));
             Assert.Equal("cancelled", AuditTests.ReadAudit(Path.Combine(folder, "audit"))[^1]["outcome"]!.GetValue<string>());
         }
+    }
+
+    // The user closes the drawing after the second request (SRV-12).
+    [Fact(Timeout = LimitMs)]
+    public async Task A_batch_stops_when_its_drawing_is_closed_and_says_how_far_it_got()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        StartPlugin(PipeHostTests.Ack, (request, _, _) => Task.FromResult(
+            Interlocked.Increment(ref requests) <= 2
+                ? BatchAnswer(request, Items(request))
+                : Response.Failure(request.Id, ErrorCode.DrawingClosed, "The request's drawing isn't open in AutoCAD.")));
+        await using var server = await StartServerAsync(() => pipeName, token);
+
+        var answer = await server.SendAsync(BatchCall(2, 5_000), token);
+
+        Assert.True(answer!["isError"]!.GetValue<bool>());
+        Assert.Equal(
+            @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD. Of the 5000 items, "
+            + "2000 were done, 0 failed, and 3000 were not done. Ask the user which drawing to use now, then call use_drawing.",
+            Text(answer));
+        var error = answer["_meta"]![ToolErrors.MetaKey]!;
+        Assert.Equal("drawing_closed", error["code"]!.GetValue<string>());
+        Assert.Equal(3_000, error["details"]!["skipped"]!.GetValue<int>());
+        Assert.Equal(3, Volatile.Read(ref requests));
     }
 
     // The plugin takes 300 ms for the first request and 10 s for the second, but the call may only take 1 s.
@@ -472,15 +503,24 @@ public sealed class AutocadTests : IAsyncDisposable
     // One per test, because the tests of a class run at the same time.
     private sealed class BatchTool
     {
+        public const string DrawingId = "d1";
+
         public TaskCompletionSource<BatchResult> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>Sends the numbers from 0 to count - 1 to the plugin's "batch" method.</summary>
+        /// <summary>
+        /// Sends the numbers from 0 to count - 1 to the plugin's "batch" method, in the drawing
+        /// <see cref="DrawingId"/>, as if use_drawing had chosen it.
+        /// </summary>
         [McpServerTool(Name = "batch")]
         public async Task<string> RunAsync(
-            McpServer server, int count, IProgress<ProgressNotificationValue> progress, CancellationToken cancellationToken)
+            RequestContext<CallToolRequestParams> call,
+            int count,
+            IProgress<ProgressNotificationValue> progress,
+            CancellationToken cancellationToken)
         {
+            call.Services!.GetRequiredService<Conversations>().Use(call, new ChosenDrawing(DrawingId, @"C:\Plans\A.dwg"));
             Result.TrySetResult(await Autocad.RunBatchAsync(
-                server,
+                call,
                 "batch",
                 [.. Enumerable.Range(0, count)],
                 chunk => JsonElement.Parse($$"""{"items":[{{string.Join(',', chunk)}}]}"""),

@@ -89,7 +89,7 @@ public sealed class PipeClientTests : IDisposable
     }
 
     [Fact(Timeout = LimitMs)]
-    public async Task The_plugin_gets_the_method_the_parameters_and_the_time_limit()
+    public async Task The_plugin_gets_the_method_the_parameters_the_drawing_and_the_time_limit()
     {
         var token = TestContext.Current.CancellationToken;
         Request? received = null;
@@ -100,10 +100,10 @@ public sealed class PipeClientTests : IDisposable
         });
         await using var client = NewClient();
 
-        await client.SendAsync("draw", JsonSerializer.SerializeToElement(5), 1234, null, token);
+        await client.SendAsync("draw", JsonSerializer.SerializeToElement(5), "d1", 1234, null, token);
 
         Assert.NotNull(received);
-        Assert.Equal(("draw", 5, 1234), (received.Method, received.Params.GetInt32(), received.TimeoutMs));
+        Assert.Equal(("draw", 5, "d1", 1234), (received.Method, received.Params.GetInt32(), received.DrawingId, received.TimeoutMs));
     }
 
     [Theory(Timeout = LimitMs)]
@@ -512,7 +512,7 @@ public sealed class PipeClientTests : IDisposable
         await using var client = NewClient();
         var tooLarge = JsonSerializer.SerializeToElement(new string('a', MessageConnection.MaxPayloadSize));
 
-        AssertError(ErrorCode.FrameTooLarge, await client.SendAsync("echo", tooLarge, NeverMs, null, token));
+        AssertError(ErrorCode.FrameTooLarge, await client.SendAsync("echo", tooLarge, null, NeverMs, null, token));
 
         AssertEcho(2, await SendAsync(client, 2, token));
         Assert.Equal(1, searches);
@@ -525,7 +525,7 @@ public sealed class PipeClientTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         await using var client = NewClient();
         var big = JsonSerializer.SerializeToElement(new string('a', 8 * 1024 * 1024));
-        var first = client.SendAsync("echo", big, 1, null, token);
+        var first = client.SendAsync("echo", big, null, 1, null, token);
         await using var plugin = await AcceptAsync(token);
         var second = SendAsync(client, 2, token, timeoutMs: 1);
 
@@ -790,7 +790,7 @@ public sealed class PipeClientTests : IDisposable
         CancellationToken token,
         int timeoutMs = NeverMs,
         IProgress<Progress>? progress = null) =>
-        client.SendAsync("echo", JsonSerializer.SerializeToElement(value), timeoutMs, progress, token);
+        client.SendAsync("echo", JsonSerializer.SerializeToElement(value), null, timeoutMs, progress, token);
 
     // The client can take an instant to see that a host has closed the connection.
     private static async Task<Response> SendUntilClosedAsync(PipeClient client, CancellationToken token)
