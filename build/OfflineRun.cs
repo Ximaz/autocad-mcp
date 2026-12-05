@@ -1,27 +1,31 @@
 #:property PublishAot=false
 #:property RestorePackagesWithLockFile=false
 
-// Layer 3 (TST-06): the server exe from the release files runs in a bare Windows container (Nano
-// Server), with no network and no .NET installed. It must answer a short MCP exchange, then
+// Layer 3 (TST-06): the server exe from the release's bundle runs in a bare Windows container
+// (Nano Server), with no network and no .NET installed. It must answer a short MCP exchange, then
 // stop when its input closes. On Windows with Docker, from the repository's root:
-//     dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.Server.exe>
+//     dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.bundle.zip>
 // PublishAot=false and no lock file, like Package.cs.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.IO.Compression;
 using System.Text.Json;
 
 const string Meta = """{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"offline-run","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}""";
 
 if (args.Length != 1 || !File.Exists("AutocadMcp.slnx"))
 {
-    await Console.Error.WriteLineAsync("From the repository's root: dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.Server.exe>");
+    await Console.Error.WriteLineAsync("From the repository's root: dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.bundle.zip>");
     return 2;
 }
 
+// Not in the release folder: CI uploads that folder after this check.
+var folder = Directory.CreateTempSubdirectory("autocad-mcp-offline-").FullName;
 try
 {
-    await RunAsync(Path.GetFullPath(args[0]));
+    ExtractServer(Path.Combine(Path.GetFullPath(args[0]), "AutocadMcp.bundle.zip"), folder);
+    await RunAsync(folder);
     return 0;
 }
 catch (InvalidOperationException e)
@@ -39,6 +43,27 @@ catch (OperationCanceledException)
 {
     await Console.Error.WriteLineAsync("The server didn't answer or stop within 1 minute.");
     return 1;
+}
+finally
+{
+    try
+    {
+        Directory.Delete(folder, recursive: true);
+    }
+    catch (IOException)
+    {
+        // The exe is still in use if the server didn't stop. The error above says why.
+    }
+}
+
+// The exe that users run: the one inside the bundle.
+static void ExtractServer(string bundle, string folder)
+{
+    Check(File.Exists(bundle), $"There is no {bundle}.");
+    using var zip = ZipFile.OpenRead(bundle);
+    var entry = zip.GetEntry("AutocadMcp.bundle/Contents/Server/AutocadMcp.Server.exe");
+    Check(entry is not null, $"{bundle} has no Contents/Server/AutocadMcp.Server.exe.");
+    entry.ExtractToFile(Path.Combine(folder, "AutocadMcp.Server.exe"));
 }
 
 static async Task RunAsync(string release)

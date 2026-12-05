@@ -4,8 +4,8 @@
 // Makes the release files (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder> [version]
 // A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
-// The folder gets AutocadMcp.bundle.zip, AutocadMcp.Server.exe, THIRD-PARTY-NOTICES.txt and
-// SHA256SUMS. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
+// The folder gets AutocadMcp.bundle.zip, THIRD-PARTY-NOTICES.txt and SHA256SUMS. The server exe
+// is only inside the bundle, where users run it from. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
 // would load (TST-05), fails CI.
 // PublishAot=false: otherwise this script's own restore would need packages for the current
 // platform. It uses no package, so it needs no lock file.
@@ -107,7 +107,6 @@ void Package()
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Plugin.dll"), [.. dotnet, "AcDbMgd", "AcCoreMgd", "AutocadMcp.Protocol"]);
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Protocol.dll"), dotnet);
 
-    File.Copy(Path.Combine(published, Server), Path.Combine(output, Server));
     File.WriteAllText(Path.Combine(output, Notices), NoticesText());
 
     // Where each file of the bundle comes from. The check below compares the zip with the layout.
@@ -117,7 +116,7 @@ void Package()
         [Notices] = Path.Combine(output, Notices),
         ["Contents/Windows/AutocadMcp.Plugin.dll"] = Path.Combine(plugin, "AutocadMcp.Plugin.dll"),
         ["Contents/Windows/AutocadMcp.Protocol.dll"] = Path.Combine(plugin, "AutocadMcp.Protocol.dll"),
-        ["Contents/Server/AutocadMcp.Server.exe"] = Path.Combine(output, Server),
+        ["Contents/Server/AutocadMcp.Server.exe"] = Path.Combine(published, Server),
     };
     var zipPath = Path.Combine(output, $"{Bundle}.zip");
     using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
