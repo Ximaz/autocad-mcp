@@ -16,5 +16,6 @@ namespace AutocadMcp.Protocol;
 [JsonSerializable(typeof(DrawingList))]
 [JsonSerializable(typeof(LayerListParams))]
 [JsonSerializable(typeof(LayerList))]
+[JsonSerializable(typeof(LayerChanges))]
 [JsonSerializable(typeof(BatchResult))]
 public sealed partial class ProtocolJsonContext : JsonSerializerContext;

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-// TOOL-02, layer 2: the server asks the fake plugin for a page and shapes it (SRV-06).
+// TOOL-02 and TOOL-03, layer 2: the server sends the calls to the fake plugin, and shapes its answers (SRV-06).
 public sealed class LayerToolsTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
@@ -92,6 +92,40 @@ public sealed class LayerToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == LayerList.Method);
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task manage_layers_sends_the_items_to_the_conversations_drawing_and_says_which_failed()
+    {
+        const string Items = """{"items":[{"action":"create","name":"Murs","color":"red","lineweight":0.25},{"action":"delete","name":"0"},{"action":"update","name":"Murs","newName":"Walls","frozen":true}]}""";
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "manage_layers", Items), token);
+
+        var request = received.Last();
+        Assert.Equal((LayerChanges.Method, "d1"), (request.Method, request.DrawingId));
+        Assert.Equal(Items, request.Params.GetRawText());
+        Assert.Null(answer!["isError"]);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""{"total":3,"ok":2,"failed":1,"skipped":0,"failedItems":[{"index":1,"code":"invalid_arguments","message":"Layer 0 can't be deleted."}],"created":[]}"""),
+            answer["structuredContent"]));
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"items":[{"action":"rename","name":"A"}]}""")]
+    [InlineData("""{"items":[{"action":"create"}]}""")]
+    [InlineData("""{"items":[{"action":"create","name":"A","colour":"red"}]}""")]
+    [InlineData("""{"items":[{"action":"create","name":"A","lineweight":3}]}""")]
+    public async Task Items_that_dont_fit_the_schema_are_refused_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "manage_layers", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method == LayerChanges.Method);
+    }
+
     private static int Int(JsonNode page, string name) => page[name]!.GetValue<int>();
 
     private static string Call(int id, string tool, string arguments) =>
@@ -104,7 +138,7 @@ public sealed class LayerToolsTests : IAsyncDisposable
         return answer["structuredContent"]!;
     }
 
-    // Like the real plugin, with one drawing, d1, and 120 layers: L0 to L119.
+    // Like the real plugin, with one drawing, d1, and 120 layers: L0 to L119. Only layer 0 can't be deleted.
     private static Response Answer(Request request)
     {
         if (request.Method == DrawingList.Method)
@@ -116,6 +150,19 @@ public sealed class LayerToolsTests : IAsyncDisposable
                     new DrawingList { Drawings = [new ListedDrawing { Id = "d1", Name = "A.dwg", Active = true }] },
                     ProtocolJsonContext.Default.DrawingList),
             };
+        }
+
+        if (request.Method == LayerChanges.Method)
+        {
+            var items = request.Params.Deserialize(ProtocolJsonContext.Default.LayerChanges)!.Items;
+            List<ItemError> failed =
+            [
+                .. items.Index()
+                    .Where(item => item.Item is { Action: LayerAction.Delete, Name: "0" })
+                    .Select(item => new ItemError { Index = item.Index, Code = ErrorCode.InvalidArguments, Message = "Layer 0 can't be deleted." }),
+            ];
+            var result = new BatchResult { Total = items.Count, Ok = items.Count - failed.Count, Skipped = 0, Failed = failed, Created = [] };
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(result, ProtocolJsonContext.Default.BatchResult) };
         }
 
         var parameters = request.Params.Deserialize(ProtocolJsonContext.Default.LayerListParams)!;

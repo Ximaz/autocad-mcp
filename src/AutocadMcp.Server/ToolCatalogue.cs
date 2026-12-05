@@ -41,6 +41,7 @@ internal static class ToolCatalogue
         Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
         Tool(typeof(LayerTools), nameof(LayerTools.ListLayers)),
+        Tool(typeof(LayerTools), nameof(LayerTools.ManageLayers)),
     ];
 
     /// <summary>How the results are written as JSON.</summary>
