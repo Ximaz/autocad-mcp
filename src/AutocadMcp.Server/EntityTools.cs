@@ -14,6 +14,52 @@ internal static class EntityTools
     /// <summary>The most types, and layers, in the counts of query_entities.</summary>
     public const int MaxCounts = 20;
 
+    /// <summary>The most handles in a call of get_entities.</summary>
+    public const int MaxHandles = 200;
+
+    [McpServerTool(
+        Name = "get_entities", Title = "Get entities", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description(
+        "Gives the details of entities of this conversation's drawing, by handle, a page at a time: type, layer, "
+        + "color, linetype, lineweight, and the geometry of lines, circles, arcs, lightweight polylines, texts, "
+        + "mtexts and inserts.")]
+    public static async Task<Page<EntityDetails>> GetEntities(
+        RequestContext<CallToolRequestParams> call,
+        [Description("The entities' handles, like those that query_entities gives.")]
+        [MinLength(1)]
+        [MaxLength(MaxHandles)]
+        string[] handles,
+        [Description("The first handle to give, from 0.")]
+        [Range(0, int.MaxValue)]
+        int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        // Here, so that the message gives the handle's position in the call, not in the page.
+        for (var i = 0; i < handles.Length; i++)
+        {
+            if (!EntityHandle.TryParse(handles[i], out _))
+            {
+                throw new ToolException(ToolErrors.ValidationFailed, EntityDetailsQuery.NotAHandle(i, handles[i]));
+            }
+        }
+
+        var asked = handles.Skip(offset).Take(EntityDetailsQuery.MaxHandles).ToArray();
+        IReadOnlyList<EntityDetails> rows = [];
+        if (asked.Length > 0)
+        {
+            var result = await Autocad.RunAsync(
+                call,
+                EntityDetailsQuery.Method,
+                JsonSerializer.SerializeToElement(new EntityDetailsQuery { Handles = asked }, ProtocolJsonContext.Default.EntityDetailsQuery),
+                cancellationToken);
+            rows = (result.Deserialize(ProtocolJsonContext.Default.EntityDetailsList)
+                ?? throw new InvalidOperationException("The plugin's result is null.")).Entities;
+        }
+
+        return Results.Page(rows, offset, handles.Length);
+    }
+
     [McpServerTool(
         Name = "query_entities", Title = "Query entities", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true)]

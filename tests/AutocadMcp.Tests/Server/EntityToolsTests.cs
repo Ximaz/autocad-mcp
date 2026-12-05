@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-// TOOL-04, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
+// TOOL-04 and TOOL-05, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
 public sealed class EntityToolsTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
@@ -46,7 +46,7 @@ public sealed class EntityToolsTests : IAsyncDisposable
         var token = TestContext.Current.CancellationToken;
         await using var server = await StartAsync(token);
 
-        var page = await QueryAsync(server, Arguments, token);
+        var page = await ResultAsync(server, "query_entities", Arguments, token);
 
         var request = received.Last();
         Assert.Equal((EntityQuery.Method, "d1"), (request.Method, request.DrawingId));
@@ -63,7 +63,7 @@ public sealed class EntityToolsTests : IAsyncDisposable
         var token = TestContext.Current.CancellationToken;
         await using var server = await StartAsync(token);
 
-        var page = await QueryAsync(server, "{}", token);
+        var page = await ResultAsync(server, "query_entities", "{}", token);
 
         Assert.Equal("""{"offset":0,"limit":50}""", received.Last().Params.GetRawText());
         Assert.Equal(["LINE", "INSERT", "CIRCLE"], page["byType"]!.AsObject().Select(pair => pair.Key));
@@ -123,6 +123,96 @@ public sealed class EntityToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == EntityQuery.Method);
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task get_entities_gives_each_entity_or_its_error_in_the_order_asked()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var page = await ResultAsync(server, "get_entities", """{"handles":["DEAD","1f3"]}""", token);
+
+        var request = received.Last();
+        Assert.Equal((EntityDetailsQuery.Method, "d1"), (request.Method, request.DrawingId));
+        Assert.Equal("""{"handles":["DEAD","1f3"]}""", request.Params.GetRawText());
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""{"total":2,"returned":2,"rows":[{"handle":"DEAD","error":"not_found"},{"handle":"1f3","type":"LINE","layer":"Layer 00 of the ground floor","start":[0,0,0],"end":[1.5,2,0]}]}"""),
+            page));
+    }
+
+    // 50 of these rows would be about 5 KB, more than the 4 KB that a result should have (SRV-06).
+    [Fact(Timeout = LimitMs)]
+    public async Task get_entities_asks_for_50_handles_at_most_and_gives_what_fits()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+        var handles = Enumerable.Range(1, 120).Select(i => i.ToString("X", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var list = "[" + string.Join(",", handles.Select(handle => $"\"{handle}\"")) + "]";
+
+        var page = await ResultAsync(server, "get_entities", $$"""{"handles":{{list}}}""", token);
+
+        Assert.Equal(handles[..50], received.Last().Params.Deserialize(ProtocolJsonContext.Default.EntityDetailsQuery)!.Handles);
+        var returned = Int(page, "returned");
+        Assert.InRange(returned, 1, 49);
+        Assert.Equal((120, returned), (Int(page, "total"), Int(page, "nextOffset")));
+        Assert.Equal(handles[..returned], page["rows"]!.AsArray().Select(row => row!["handle"]!.GetValue<string>()));
+
+        page = await ResultAsync(server, "get_entities", $$"""{"handles":{{list}},"offset":100}""", token);
+
+        Assert.Equal(handles[100..], received.Last().Params.Deserialize(ProtocolJsonContext.Default.EntityDetailsQuery)!.Handles);
+        Assert.Equal((120, 20), (Int(page, "total"), Int(page, "returned")));
+        Assert.Null(page["nextOffset"]);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task An_offset_past_the_last_handle_gives_no_rows_without_asking_AutoCAD()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var page = await ResultAsync(server, "get_entities", """{"handles":["1F3"],"offset":1}""", token);
+
+        Assert.DoesNotContain(received, request => request.Method == EntityDetailsQuery.Method);
+        Assert.Equal((1, 0), (Int(page, "total"), Int(page, "returned")));
+        Assert.Empty(page["rows"]!.AsArray());
+    }
+
+    // The wrong handle is in a later page than the one asked for.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_wrong_handle_is_refused_with_its_position_in_the_call()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+        var handles = string.Join(",", Enumerable.Repeat("\"1F3\"", 60)) + ",\"XYZ\"";
+
+        var answer = await server.SendAsync(Call(3, "get_entities", $$"""{"handles":[{{handles}}]}"""), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.StartsWith("handles[60]: \"XYZ\" isn't a handle.", answer["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method == EntityDetailsQuery.Method);
+    }
+
+    public static TheoryData<string> WrongDetailsArguments =>
+    [
+        "{}",
+        """{"handles":[]}""",
+        $$"""{"handles":[{{string.Join(",", Enumerable.Repeat("\"1F3\"", EntityTools.MaxHandles + 1))}}]}""",
+        """{"handles":["1F3"],"offset":-1}""",
+        """{"handles":["1F3"],"limit":10}""",
+    ];
+
+    [Theory(Timeout = LimitMs)]
+    [MemberData(nameof(WrongDetailsArguments))]
+    public async Task get_entities_refuses_arguments_that_dont_fit_the_schema_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "get_entities", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method == EntityDetailsQuery.Method);
+    }
+
     private static string LayerName(int i) => $"Layer {i:D2} of the ground floor";
 
     private static int Int(JsonNode node, string name) => node[name]!.GetValue<int>();
@@ -130,18 +220,34 @@ public sealed class EntityToolsTests : IAsyncDisposable
     private static string Call(int id, string tool, string arguments) =>
         $$$"""{"jsonrpc":"2.0","id":{{{id}}},"method":"tools/call","params":{"name":"{{{tool}}}","arguments":{{{arguments}}}}}""";
 
-    private static async Task<JsonNode> QueryAsync(ServerExchange server, string arguments, CancellationToken token)
+    private static async Task<JsonNode> ResultAsync(ServerExchange server, string tool, string arguments, CancellationToken token)
     {
-        var answer = await server.SendAsync(Call(3, "query_entities", arguments), token);
+        var answer = await server.SendAsync(Call(3, tool, arguments), token);
         Assert.Null(answer!["isError"]);
         return answer["structuredContent"]!;
     }
 
     // Like the real plugin, with one drawing, d1, and 600 entities: 500 lines, 70 inserts and
     // 30 circles, on 30 layers, from 1 entity on the first to 30 on the last. The rows are lines on
-    // the first layer, whose handle is their position plus 10, in hexadecimal.
+    // the first layer, whose handle is their position plus 10, in hexadecimal. get_entities gives
+    // the same line for every handle, except DEAD, which isn't in the drawing.
     private static Response Answer(Request request)
     {
+        if (request.Method == EntityDetailsQuery.Method)
+        {
+            var asked = request.Params.Deserialize(ProtocolJsonContext.Default.EntityDetailsQuery)!;
+            var details = new EntityDetailsList
+            {
+                Entities =
+                [
+                    .. asked.Handles.Select(handle => handle == "DEAD"
+                        ? new EntityDetails { Handle = handle, Error = ErrorCode.NotFound }
+                        : new EntityDetails { Handle = handle, Type = "LINE", Layer = LayerName(0), Start = [0, 0, 0], End = [1.5, 2, 0] }),
+                ],
+            };
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(details, ProtocolJsonContext.Default.EntityDetailsList) };
+        }
+
         if (request.Method == DrawingList.Method)
         {
             return new Response
