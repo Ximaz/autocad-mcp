@@ -270,7 +270,8 @@ public sealed class ToolErrorsTests : IDisposable
                 new LogFile("server", folder, 1, TimeProvider.System),
                 server => server
                     .WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-                    .WithTools(Tools));
+                    .WithTools(Tools),
+                settings: new Settings { AuditFolder = Path.Combine(folder, "audit") });
         }
 
         public FailingTools Tools { get; } = new();

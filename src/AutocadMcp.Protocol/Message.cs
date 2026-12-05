@@ -110,6 +110,12 @@ public sealed record Response : Message
     public JsonElement? Result { get; init; }
     public ProtocolError? Error { get; init; }
 
+    /// <summary>
+    /// The drawing that the request used: its full path, or its name if it was never saved. Null
+    /// if the request ended before choosing one, or if the plugin is older. For the audit log (SRV-08).
+    /// </summary>
+    public string? Drawing { get; init; }
+
     public static Response Failure(long id, ErrorCode code, string message) =>
         new() { Id = id, Error = new ProtocolError { Code = code, Message = message } };
 }

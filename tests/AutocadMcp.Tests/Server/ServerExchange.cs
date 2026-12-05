@@ -13,7 +13,7 @@ namespace AutocadMcp.Tests.Server;
 /// <param name="folder">For the server's log.</param>
 /// <param name="addTools">Adds the test tools.</param>
 /// <param name="findAutocad">Gives the name of the plugin's pipe.</param>
-/// <param name="settings">By default, the defaults.</param>
+/// <param name="settings">By default, the defaults, with the audit log in the folder.</param>
 internal sealed class ServerExchange(
     string folder, Action<IMcpServerBuilder> addTools, Func<string>? findAutocad = null, Settings? settings = null)
     : IAsyncDisposable
@@ -70,7 +70,7 @@ internal sealed class ServerExchange(
                 new LogFile("server", folder, 1, TimeProvider.System),
                 server => addTools(server.WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())),
                 findAutocad,
-                settings);
+                settings ?? new Settings { AuditFolder = Path.Combine(folder, "audit") });
         }
 
         await input.Writer.WriteAsync(Encoding.UTF8.GetBytes(message + "\n"), token);

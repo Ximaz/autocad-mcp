@@ -90,6 +90,7 @@ public sealed class EntryPoint : IExtensionApplication
             requests,
             () => Application.DocumentManager.MdiActiveDocument,
             static document => document.LockDocument(),
+            static document => document.Name,
             log.Write);
         pluginVersion = typeof(EntryPoint).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
