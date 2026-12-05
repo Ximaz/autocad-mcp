@@ -105,7 +105,7 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/release
         run: sha256sum -c SHA256SUMS
-      # Layer 3 (TST-06): the exe from the release files, in a bare Windows container
+      # Layer 3 (TST-06): the exe from the release's bundle, in a bare Windows container
       # with no network and no .NET installed. Docker starts with the runner, sometimes
       # after the job does: Start-Service waits for it.
       - name: Offline run
