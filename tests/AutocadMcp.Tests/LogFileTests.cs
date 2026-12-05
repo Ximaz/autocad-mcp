@@ -48,6 +48,24 @@ public sealed class LogFileTests : IDisposable
             ReadLines("plugin-20261201-1234.log"));
     }
 
+    // PLG-06: so that a log can be pasted in a public issue.
+    [Fact]
+    public void Entries_hide_the_user_s_sid_and_folders()
+    {
+        var hiding = new LogFile(
+            "plugin",
+            folder,
+            ProcessId,
+            clock,
+            new UserParts(("S-1-5-21-1-2-3-1001", "<user SID>"), (@"C:\Users\Jane", "%USERPROFILE%")));
+
+        hiding.Write(@"Listening on autocad-mcp.s-1-5-21-1-2-3-1001.1234 for c:\users\jane\plan.dwg");
+
+        Assert.Equal(
+            [@"2026-12-01 00:05:07.089 Listening on autocad-mcp.<user SID>.1234 for %USERPROFILE%\plan.dwg"],
+            ReadLines("plugin-20261201-1234.log"));
+    }
+
     [Fact]
     public void CurrentPath_is_the_file_that_entries_go_to()
     {

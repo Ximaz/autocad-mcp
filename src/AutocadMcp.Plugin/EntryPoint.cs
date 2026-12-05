@@ -3,7 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Security.Principal;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.Runtime;
 using AutocadMcp.Plugin;
@@ -31,7 +30,8 @@ public sealed class EntryPoint : IExtensionApplication
     // For MCPSTATUS, whose method is static.
     private static EntryPoint? loaded;
 
-    private readonly LogFile log = new("plugin", LogFile.DefaultFolder, Environment.ProcessId, TimeProvider.System);
+    private readonly LogFile log = new(
+        "plugin", LogFile.DefaultFolder, Environment.ProcessId, TimeProvider.System, UserParts.Current);
 
     private RequestQueue? queue;
     private Dispatcher<Document>? dispatcher;
@@ -118,12 +118,7 @@ public sealed class EntryPoint : IExtensionApplication
             $"Plugin {ack.PluginVersion}, AutoCAD {ack.AutocadVersion}, language {ack.Locale}, .NET {Environment.Version}.");
 
         pipeName = PipeNames.ForProcess(Environment.ProcessId);
-        using var identity = WindowsIdentity.GetCurrent();
-        var report = new StatusReport(
-            TimeProvider.System,
-            (identity.User?.Value ?? "", "<user SID>"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"));
+        var report = new StatusReport(TimeProvider.System, UserParts.Current);
         status = report;
         host = new PipeHost(
             pipeName,

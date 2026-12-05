@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using AutocadMcp.Protocol;
+using AutocadMcp.Shared;
 
 namespace AutocadMcp.Plugin.Logic;
 
@@ -10,11 +11,8 @@ namespace AutocadMcp.Plugin.Logic;
 /// the errors that were sent to the server. Several threads can record failures at once.
 /// </summary>
 /// <param name="time">Gives the local time of each failure.</param>
-/// <param name="hidden">
-/// Replaced everywhere in the report, in this order, so that it can be pasted in a public issue:
-/// the user's SID (in the pipe name), and the folders that contain the user's name.
-/// </param>
-internal sealed class StatusReport(TimeProvider time, params (string Part, string Shown)[] hidden)
+/// <param name="hidden">Hidden everywhere in the report. Without it, nothing is.</param>
+internal sealed class StatusReport(TimeProvider time, UserParts? hidden = null)
 {
     public const int MaxErrors = 5;
 
@@ -73,11 +71,6 @@ internal sealed class StatusReport(TimeProvider time, params (string Part, strin
         }
 
         var report = text.Append("Log file: ").Append(logFile).ToString();
-        foreach (var (part, shown) in hidden)
-        {
-            report = part.Length == 0 ? report : report.Replace(part, shown, StringComparison.OrdinalIgnoreCase);
-        }
-
-        return report;
+        return hidden?.Hide(report) ?? report;
     }
 }

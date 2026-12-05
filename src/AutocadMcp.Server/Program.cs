@@ -7,7 +7,8 @@ var log = new LogFile(
     "server",
     string.IsNullOrEmpty(folder) ? LogFile.DefaultFolder : folder,
     Environment.ProcessId,
-    TimeProvider.System);
+    TimeProvider.System,
+    UserParts.Current);
 
 await ServerHost.RunAsync(log, server => server.WithStdioServerTransport());
 return 0;

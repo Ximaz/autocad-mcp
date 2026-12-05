@@ -15,7 +15,8 @@ namespace AutocadMcp.Shared;
 /// <param name="folder">Created if needed. The plugin and the server can use the same one.</param>
 /// <param name="processId">In the file names, so two processes never write to the same file.</param>
 /// <param name="time">Gives the local date and time.</param>
-internal sealed class LogFile(string program, string folder, int processId, TimeProvider time)
+/// <param name="hidden">Hidden in every entry. Without it, nothing is.</param>
+internal sealed class LogFile(string program, string folder, int processId, TimeProvider time, UserParts? hidden = null)
 {
     /// <summary>Longer messages are cut: they can contain text from a client.</summary>
     public const int MaxLength = 10_000;
@@ -42,6 +43,8 @@ internal sealed class LogFile(string program, string folder, int processId, Time
     {
         try
         {
+            message = hidden?.Hide(message) ?? message;
+
             // Only the first line of an entry starts with a date. So a client's text can't add a fake entry.
             var text = (message.Length > MaxLength ? message[..MaxLength] + " (cut)" : message)
                 .ReplaceLineEndings(Environment.NewLine + "    ");

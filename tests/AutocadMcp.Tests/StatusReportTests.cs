@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using AutocadMcp.Plugin.Logic;
 using AutocadMcp.Protocol;
+using AutocadMcp.Shared;
 using Xunit;
 
 namespace AutocadMcp.Tests;
@@ -19,10 +20,11 @@ public sealed class StatusReportTests
     {
         var hiding = new StatusReport(
             clock,
-            ("S-1-5-21-1-2-3-1001", "<user SID>"),
-            (@"C:\Users\Jane\AppData\Local", "%LOCALAPPDATA%"),
-            (@"C:\Users\Jane", "%USERPROFILE%"),
-            ("", "nothing to hide"));
+            new UserParts(
+                ("S-1-5-21-1-2-3-1001", "<user SID>"),
+                (@"C:\Users\Jane\AppData\Local", "%LOCALAPPDATA%"),
+                (@"C:\Users\Jane", "%USERPROFILE%"),
+                ("", "nothing to hide")));
         await hiding.WatchAsync(
             Request(1),
             Task.FromResult(Response.Failure(1, ErrorCode.HandlerFailed, @"IOException: C:\users\jane\Documents\plan.dwg")));
