@@ -96,7 +96,7 @@ static async Task RunAsync(string release)
 
     await AskAsync(server, 1, """{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":""" + Meta + "}}", limit.Token);
     var listed = await AskAsync(server, 2, """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":""" + Meta + "}}", limit.Token);
-    var called = await AskAsync(server, 3, """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_drawing_info","arguments":{},"_meta":""" + Meta + "}}", limit.Token);
+    var called = await AskAsync(server, 3, """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"use_drawing","arguments":{},"_meta":""" + Meta + "}}", limit.Token);
 
     var names = listed.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToList();
     var snapshot = JsonElement.Parse(await File.ReadAllTextAsync("tests/snapshots/tools-list.json", limit.Token));
@@ -106,7 +106,7 @@ static async Task RunAsync(string release)
     var text = called.GetProperty("content")[0].GetProperty("text").GetString() ?? "";
     Check(
         called.TryGetProperty("isError", out var isError) && isError.GetBoolean() && text.StartsWith("AutoCAD is not running", StringComparison.Ordinal),
-        $"get_drawing_info should say that AutoCAD is not running, but answered: {called}");
+        $"use_drawing should say that AutoCAD is not running, but answered: {called}");
 
     var time = Stopwatch.StartNew();
     server.StandardInput.Close();

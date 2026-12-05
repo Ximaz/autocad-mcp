@@ -58,22 +58,24 @@ ask OpenCode: **Which autocad tools can you use?**
 Must happen:
 
 - `mcp list` shows `autocad` as `connected`;
-- the answer names `get_drawing_info`.
+- the answer names `get_drawing_info` and `use_drawing`.
 
-### 4. What drawing is open?
+### 4. Describe the selected drawing
 
-In OpenCode, ask: **What drawing is open?**
+In OpenCode, ask: **Use the drawing selected in AutoCAD, and describe it.**
 
 Must happen:
 
-- OpenCode asks whether to allow `autocad_get_drawing_info`. Allow it once;
+- OpenCode asks whether to allow `autocad_use_drawing`, then `autocad_get_drawing_info`. Allow
+  each once;
 - the answer gives the test drawing's file name and units, and the same entity counts as yours;
 - `MCPSTATUS` shows `Connected servers: 1` and `Last failed requests: none`.
 
 ### 5. OpenCode before AutoCAD
 
-Close AutoCAD and OpenCode. Start OpenCode only, and ask: **What drawing is open?** Then start
-AutoCAD, open the test drawing, and ask the same question again in the same conversation.
+Close AutoCAD and OpenCode. Start OpenCode only, and ask: **Use the drawing selected in AutoCAD,
+and describe it.** Then start AutoCAD, open the test drawing, and ask the same question again in
+the same conversation.
 
 Must happen:
 
@@ -97,7 +99,7 @@ Model: <model>
 1. Install: <pass or fail>
 2. MCPSTATUS: <pass or fail>
 3. OpenCode lists the tools: <pass or fail>
-4. What drawing is open?: <pass or fail>
+4. Describe the selected drawing: <pass or fail>
 5. OpenCode before AutoCAD: <pass or fail>
 
 Notes: <anything unexpected, with the log lines>
