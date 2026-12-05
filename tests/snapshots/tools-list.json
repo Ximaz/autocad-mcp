@@ -306,6 +306,215 @@
       }
     },
     {
+      "name": "manage_layers",
+      "title": "Manage layers",
+      "description": "Creates, updates (including renaming) and deletes layers of this conversation's drawing, in one call. Each item is done or fails on its own, and the result says why each failed one did. Delete refuses layers 0 and Defpoints, the current layer and layers in use.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The changes, done in this order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update",
+                    "delete"
+                  ]
+                },
+                "name": {
+                  "description": "The layer to create, update or delete.",
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "newName": {
+                  "description": "Only with update: renames the layer.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "color": {
+                  "description": "red, yellow, green, cyan, blue, magenta, white, a color number from 1 to 255, or \"r,g,b\" for a true color. White if missing on create.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 20
+                },
+                "linetype": {
+                  "description": "A linetype already loaded in the drawing. Continuous if missing on create.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "lineweight": {
+                  "description": "In millimeters: 0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1, 1.06, 1.2, 1.4, 1.58, 2 or 2.11. Default if missing on create.",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2.11
+                },
+                "on": {
+                  "description": "True if missing on create.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "frozen": {
+                  "description": "False if missing on create. The current layer can't be frozen.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "locked": {
+                  "description": "False if missing on create.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "plottable": {
+                  "description": "True if missing on create.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Items whose changes are in the drawing.",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Items that changed nothing, because of an error.",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Items that weren't done, because the call stopped first.",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failedItems": {
+            "description": "The first failed items, with their position in the call, from 0.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "version_mismatch",
+                    "not_ready",
+                    "drawing_closed",
+                    "connection_lost",
+                    "busy",
+                    "timeout",
+                    "cancelled",
+                    "invalid_arguments",
+                    "not_found",
+                    "unknown_method",
+                    "frame_too_large",
+                    "handler_failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "created": {
+            "description": "The first created objects, with the position of their item.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "ok",
+          "failed",
+          "skipped",
+          "failedItems",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Manage layers",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "use_drawing",
       "title": "Use a drawing",
       "description": "Chooses the drawing that this conversation works in: the other tools only use that one. Give drawing only if the user named a drawing that is open in AutoCAD, or asked for the one selected there. Without drawing, it changes nothing. Gives this conversation's drawing and the open drawings.",

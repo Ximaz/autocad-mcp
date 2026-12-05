@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using AutocadMcp.Protocol;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -38,4 +39,25 @@ internal static class LayerTools
             ?? throw new InvalidOperationException("The plugin's result is null.");
         return Results.Page(list.Layers, offset, list.Total);
     }
+
+    [McpServerTool(
+        Name = "manage_layers", Title = "Manage layers", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description(
+        "Creates, updates (including renaming) and deletes layers of this conversation's drawing, in one call. "
+        + "Each item is done or fails on its own, and the result says why each failed one did. Delete refuses "
+        + "layers 0 and Defpoints, the current layer and layers in use.")]
+    public static async Task<BatchSummary> ManageLayers(
+        RequestContext<CallToolRequestParams> call,
+        [Description("The changes, done in this order.")]
+        IReadOnlyList<LayerChange> items,
+        IProgress<ProgressNotificationValue> progress,
+        CancellationToken cancellationToken = default) =>
+        Results.Summarize(await Autocad.RunBatchAsync(
+            call,
+            LayerChanges.Method,
+            items,
+            chunk => JsonSerializer.SerializeToElement(new LayerChanges { Items = chunk }, ProtocolJsonContext.Default.LayerChanges),
+            progress,
+            cancellationToken));
 }
