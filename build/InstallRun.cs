@@ -5,7 +5,7 @@
 // (GitHub's Windows runner is one): a refusal while AutoCAD runs, an install, an upgrade, then the
 // uninstall. It changes this computer, so it stops if autocad-mcp is already installed. On
 // Windows, from the repository's root:
-//     dotnet run build/InstallRun.cs -- <folder with autocad-mcp-installer.zip>
+//     dotnet run build/InstallRun.cs -- <folder with autocad-mcp.zip>
 // PublishAot=false and no lock file, like Package.cs.
 
 using System.Diagnostics;
@@ -15,11 +15,11 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
-const string Installer = "autocad-mcp-installer";
+const string Root = "autocad-mcp";
 
 if (args.Length != 1 || !File.Exists("AutocadMcp.slnx") || !OperatingSystem.IsWindows())
 {
-    await Console.Error.WriteLineAsync("On Windows, as an administrator, from the repository's root: dotnet run build/InstallRun.cs -- <folder with autocad-mcp-installer.zip>");
+    await Console.Error.WriteLineAsync("On Windows, as an administrator, from the repository's root: dotnet run build/InstallRun.cs -- <folder with autocad-mcp.zip>");
     return 2;
 }
 
@@ -29,7 +29,7 @@ var release = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0]));
 var work = release + "-install-run";
 try
 {
-    await RunAsync(Path.Combine(release, $"{Installer}.zip"), work);
+    await RunAsync(Path.Combine(release, $"{Root}.zip"), work);
     return 0;
 }
 catch (InvalidOperationException e)
@@ -96,13 +96,13 @@ static async Task RunAsync(string zip, string work)
     Check(
         uninstalled.Contains("autocad-mcp is uninstalled", StringComparison.Ordinal) && !Directory.Exists(installed),
         $"uninstall.cmd should remove {installed}.");
-    await Console.Out.WriteLineAsync("install.cmd refused while AutoCAD ran, installed, upgraded and removed its own folder. uninstall.cmd removed the plugin.");
+    await Console.Out.WriteLineAsync("install.cmd refused while AutoCAD ran, installed, upgraded and removed the extracted folder. uninstall.cmd removed the plugin.");
 }
 
 // The bundle's files, as paths inside it.
 static List<string> BundleFiles(string zip)
 {
-    const string Prefix = $"{Installer}/AutocadMcp.bundle/";
+    const string Prefix = $"{Root}/AutocadMcp.bundle/";
     using var archive = ZipFile.OpenRead(zip);
     return [.. archive.Entries.Select(entry => entry.FullName)
         .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
@@ -119,7 +119,7 @@ static string Extract(string zip, string folder)
         File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
     }
 
-    return Path.Combine(folder, Installer);
+    return Path.Combine(folder, Root);
 }
 
 [SupportedOSPlatform("windows")]

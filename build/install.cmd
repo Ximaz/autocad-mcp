@@ -56,14 +56,15 @@ echo.
 echo To uninstall: close AutoCAD and OpenCode, then run uninstall.cmd in:
 echo     %BUNDLE%
 echo.
-echo This installer folder is removed when you press a key.
+echo The extracted autocad-mcp folder is removed when you press a key.
 pause
 
-rem Only what the zip contained, then the folder itself if it is the installer's and is empty.
+rem Only what the zip contained, then the folder itself if it is the zip's and is empty.
 cd /d "%TEMP%"
 rd /s /q "%SOURCE%"
+del "%~dp0THIRD-PARTY-NOTICES.txt" "%~dp0SHA256SUMS" 2>nul
 for %%I in ("%~dp0.") do set "FOLDER=%%~fI" & set "NAME=%%~nxI"
-if /i not "%NAME%"=="autocad-mcp-installer" set "FOLDER="
+if /i not "%NAME%"=="autocad-mcp" set "FOLDER="
 rem (goto) ends the script, and its variables, before the rest of the line deletes the script.
 rem So that line uses the values as they were when it was read.
 (goto) 2>nul & del "%~f0" & if not "%FOLDER%"=="" rd "%FOLDER%" 2>nul
