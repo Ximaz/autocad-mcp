@@ -273,6 +273,25 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Equal(0, server.ExitCode);
     }
 
+    // Before anything else: nothing on stdout, and no log.
+    [Fact(Timeout = LimitMs)]
+    public async Task An_invalid_setting_stops_the_server_at_once_with_exit_code_2()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var server = Start(("AUTOCAD_MCP_TIMEOUT", "2 minutes"));
+        var errors = server.StandardError.ReadToEndAsync(token);
+
+        Assert.Equal("", await server.StandardOutput.ReadToEndAsync(token));
+        await server.WaitForExitAsync(token);
+
+        Assert.Equal(2, server.ExitCode);
+        Assert.Equal(
+            "AUTOCAD_MCP_TIMEOUT is \"2 minutes\", but it must be a whole number of seconds from 1 to 86400. "
+            + "The autocad-mcp server did not start.",
+            (await errors).TrimEnd());
+        Assert.False(Directory.Exists(logs));
+    }
+
     private static string ServerPath =>
         Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AutocadMcp.Server.exe" : "AutocadMcp.Server");
 
