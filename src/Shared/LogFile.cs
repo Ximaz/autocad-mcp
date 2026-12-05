@@ -15,7 +15,8 @@ namespace AutocadMcp.Shared;
 /// <param name="folder">Created if needed. The plugin and the server can use the same one.</param>
 /// <param name="processId">In the file names, so two processes never write to the same file.</param>
 /// <param name="time">Gives the local date and time.</param>
-internal sealed class LogFile(string program, string folder, int processId, TimeProvider time)
+/// <param name="hidden">Hidden in every entry. Without it, nothing is.</param>
+internal sealed class LogFile(string program, string folder, int processId, TimeProvider time, UserParts? hidden = null)
 {
     /// <summary>Longer messages are cut: they can contain text from a client.</summary>
     public const int MaxLength = 10_000;
@@ -34,11 +35,16 @@ internal sealed class LogFile(string program, string folder, int processId, Time
         "autocad-mcp",
         "logs");
 
+    /// <summary>The file that <see cref="Write"/> uses now. Each day has its own.</summary>
+    public string CurrentPath => PathFor(time.GetLocalNow());
+
     [SuppressMessage("Design", "CA1031", Justification = "A log must never stop the program, and there is nowhere else to report it.")]
     public void Write(string message)
     {
         try
         {
+            message = hidden?.Hide(message) ?? message;
+
             // Only the first line of an entry starts with a date. So a client's text can't add a fake entry.
             var text = (message.Length > MaxLength ? message[..MaxLength] + " (cut)" : message)
                 .ReplaceLineEndings(Environment.NewLine + "    ");
@@ -47,7 +53,7 @@ internal sealed class LogFile(string program, string folder, int processId, Time
                 var now = time.GetLocalNow();
                 Directory.CreateDirectory(folder);
                 File.AppendAllText(
-                    Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{program}-{now:yyyyMMdd}-{processId}.log")),
+                    PathFor(now),
                     string.Create(CultureInfo.InvariantCulture, $"{now:yyyy-MM-dd HH:mm:ss.fff} {text}{Environment.NewLine}"));
             }
         }
@@ -56,6 +62,9 @@ internal sealed class LogFile(string program, string folder, int processId, Time
             // This line is lost.
         }
     }
+
+    private string PathFor(DateTimeOffset now) =>
+        Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{program}-{now:yyyyMMdd}-{processId}.log"));
 
     /// <summary>Deletes the program's log files that haven't changed for 7 days.</summary>
     [SuppressMessage("Design", "CA1031", Justification = "A log must never stop the program. The next start tries again.")]

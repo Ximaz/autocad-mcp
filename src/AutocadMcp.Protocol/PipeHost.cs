@@ -31,6 +31,10 @@ public sealed class PipeHost(
 
     private readonly CancellationTokenSource stopping = new();
     private Task listeners = Task.CompletedTask;
+    private int clients;
+
+    /// <summary>How many clients are connected now, including those not past the handshake.</summary>
+    public int Clients => Volatile.Read(ref clients);
 
     /// <summary>Clients can connect as soon as this returns, unless the log says otherwise.</summary>
     public void Start() =>
@@ -70,11 +74,19 @@ public sealed class PipeHost(
                 await using (pipe.ConfigureAwait(false))
                 {
                     await pipe.WaitForConnectionAsync(stopping.Token).ConfigureAwait(false);
-                    var connection = new MessageConnection(pipe);
-                    await using (connection.ConfigureAwait(false))
+                    Interlocked.Increment(ref clients);
+                    try
                     {
-                        await new HostConnection(connection, handler, log).RunAsync(ack, stopping.Token)
-                            .ConfigureAwait(false);
+                        var connection = new MessageConnection(pipe);
+                        await using (connection.ConfigureAwait(false))
+                        {
+                            await new HostConnection(connection, handler, log).RunAsync(ack, stopping.Token)
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref clients);
                     }
                 }
             }

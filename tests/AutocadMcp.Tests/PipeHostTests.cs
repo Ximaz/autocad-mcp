@@ -134,6 +134,24 @@ public sealed class PipeHostTests : IDisposable
         }
     }
 
+    // For MCPSTATUS (PLG-06). A client counts once its pipe is open, before the handshake.
+    [Fact(Timeout = LimitMs)]
+    public async Task Clients_counts_the_connected_clients()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var host = Start(EchoHandler);
+        Assert.Equal(0, host.Clients);
+
+        var first = await ConnectAsync(token);
+        await using (await OpenAsync(token))
+        {
+            await UntilAsync(() => host.Clients == 2, token);
+        }
+
+        await first.DisposeAsync();
+        await UntilAsync(() => host.Clients == 0, token);
+    }
+
     [Fact(Timeout = LimitMs)]
     public async Task A_slow_request_does_not_delay_the_next_one()
     {
@@ -698,6 +716,15 @@ public sealed class PipeHostTests : IDisposable
     {
         await Task.Delay(Timeout.Infinite, ignore ? CancellationToken.None : cancel);
         throw new UnreachableException();
+    }
+
+    // The host sees connections and disconnections a moment after the client.
+    private static async Task UntilAsync(Func<bool> condition, CancellationToken token)
+    {
+        while (!condition())
+        {
+            await Task.Delay(10, token);
+        }
     }
 
     private static Request Request(long id) =>
