@@ -4,8 +4,8 @@
 // Makes the release files (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder> [version]
 // A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
-// The folder gets AutocadMcp.bundle.zip, THIRD-PARTY-NOTICES.txt and SHA256SUMS. The server exe
-// is only inside the bundle, where users run it from. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
+// The folder gets AutocadMcp.bundle.zip, THIRD-PARTY-NOTICES.txt, opencode.jsonc (PKG-03) and
+// SHA256SUMS. The server exe is only inside the bundle, where users run it from. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
 // would load (TST-05), fails CI.
 // PublishAot=false: otherwise this script's own restore would need packages for the current
 // platform. It uses no package, so it needs no lock file.
@@ -108,6 +108,7 @@ void Package()
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Protocol.dll"), dotnet);
 
     File.WriteAllText(Path.Combine(output, Notices), NoticesText());
+    File.Copy("build/opencode.jsonc", Path.Combine(output, "opencode.jsonc"));
 
     // Where each file of the bundle comes from. The check below compares the zip with the layout.
     var bundle = new Dictionary<string, string>
