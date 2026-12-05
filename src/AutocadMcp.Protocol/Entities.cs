@@ -91,3 +91,128 @@ public sealed record EntityRow
 
     public required string Layer { get; init; }
 }
+
+/// <summary>The params of get_entities (TOOL-05): the handles of one page.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityDetailsQuery : IJsonOnDeserialized
+{
+    public const string Method = "get_entities";
+
+    /// <summary>The most handles in a request: the server's page size (SRV-06).</summary>
+    public const int MaxHandles = 50;
+
+    public required IReadOnlyList<string> Handles { get; init; }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (Handles is null or { Count: 0 or > MaxHandles })
+        {
+            throw new JsonException($"handles must have 1 to {MaxHandles} items (got {Handles?.Count ?? 0}).");
+        }
+
+        for (var i = 0; i < Handles.Count; i++)
+        {
+            if (!EntityHandle.TryParse(Handles[i], out _))
+            {
+                throw new JsonException(NotAHandle(i, Handles[i]));
+            }
+        }
+    }
+
+    /// <summary>The message for a handle that <see cref="EntityHandle.TryParse"/> refuses.</summary>
+    public static string NotAHandle(int index, string? text) =>
+        $"handles[{index}]: \"{text}\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.";
+}
+
+/// <summary>The result of get_entities: the entities in the order of their handles.</summary>
+public sealed record EntityDetailsList
+{
+    public required IReadOnlyList<EntityDetails> Entities { get; init; }
+}
+
+/// <summary>
+/// One entity, or the error of its handle. The server gives it to the model as it is, so its
+/// descriptions are in the tool's output schema.
+/// </summary>
+public sealed record EntityDetails
+{
+    /// <summary>The most vertices given for a polyline.</summary>
+    public const int MaxVertices = 100;
+
+    /// <summary>The most characters given for a text, and for each attribute value.</summary>
+    public const int MaxContent = 1000;
+
+    [Description("As it was asked.")]
+    public required string Handle { get; init; }
+
+    [Description("not_found if the drawing has no entity with this handle, or it was erased. Then no other field is given.")]
+    public ErrorCode? Error { get; init; }
+
+    [Description("DXF name, like LINE or INSERT. Other types than those below only have the common fields.")]
+    public string? Type { get; init; }
+
+    public string? Layer { get; init; }
+
+    [Description("ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta or white for 1 to 7, the color number for 8 to 255, or \"r,g,b\" for a true color.")]
+    public string? Color { get; init; }
+
+    [Description("ByLayer, ByBlock or a linetype's name.")]
+    public string? Linetype { get; init; }
+
+    [Description("ByLayer, ByBlock, Default, or millimeters, like 0.25.")]
+    public string? Lineweight { get; init; }
+
+    [Description("LINE. Every point is [x, y, z] in the drawing's coordinates (WCS).")]
+    public IReadOnlyList<double>? Start { get; init; }
+
+    [Description("LINE.")]
+    public IReadOnlyList<double>? End { get; init; }
+
+    [Description("CIRCLE and ARC.")]
+    public IReadOnlyList<double>? Center { get; init; }
+
+    [Description("CIRCLE and ARC.")]
+    public double? Radius { get; init; }
+
+    [Description("ARC, in degrees, counterclockwise from the X axis.")]
+    public double? StartAngle { get; init; }
+
+    [Description("ARC, in degrees, counterclockwise from the X axis.")]
+    public double? EndAngle { get; init; }
+
+    [Description("LWPOLYLINE: the first 100 vertices.")]
+    public IReadOnlyList<IReadOnlyList<double>>? Vertices { get; init; }
+
+    [Description("LWPOLYLINE: how many vertices it has.")]
+    public int? VertexCount { get; init; }
+
+    [Description("LWPOLYLINE: the bulge of the segment after each vertex given (0 for a straight one), only if one isn't straight.")]
+    public IReadOnlyList<double>? Bulges { get; init; }
+
+    [Description("LWPOLYLINE.")]
+    public bool? Closed { get; init; }
+
+    [Description("TEXT and MTEXT: the first 1,000 characters, MTEXT without its formatting codes.")]
+    public string? Content { get; init; }
+
+    [Description("TEXT and MTEXT: the whole content's length, only if it was cut.")]
+    public int? ContentLength { get; init; }
+
+    [Description("TEXT, MTEXT and INSERT: the insertion point.")]
+    public IReadOnlyList<double>? Position { get; init; }
+
+    [Description("TEXT and MTEXT.")]
+    public double? Height { get; init; }
+
+    [Description("TEXT, MTEXT and INSERT, in degrees, counterclockwise from the X axis.")]
+    public double? Rotation { get; init; }
+
+    [Description("INSERT: the block's name, even for a dynamic block.")]
+    public string? Block { get; init; }
+
+    [Description("INSERT: [x, y, z] scale factors.")]
+    public IReadOnlyList<double>? Scale { get; init; }
+
+    [Description("INSERT: the attribute values by tag, each cut to 1,000 characters.")]
+    public IReadOnlyDictionary<string, string>? Attributes { get; init; }
+}

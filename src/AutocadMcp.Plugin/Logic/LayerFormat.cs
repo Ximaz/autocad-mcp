@@ -13,12 +13,14 @@ internal static class LayerFormat
     private static readonly int[] LineweightCodes =
         [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 
-    /// <summary>A layer's color, as list_layers gives it.</summary>
-    /// <param name="index">The AutoCAD Color Index, or null for a true color.</param>
+    /// <summary>A layer's or an entity's color, as list_layers and get_entities give it.</summary>
+    /// <param name="index">The AutoCAD Color Index (0 for ByBlock, 256 for ByLayer), or null for a true color.</param>
     /// <remarks>A color book's color is given by its red, green and blue, without the book's name.</remarks>
     public static string Color(int? index, byte red, byte green, byte blue) =>
         index switch
         {
+            0 => "ByBlock",
+            256 => "ByLayer",
             >= 1 and <= 7 => ColorNames[index.Value - 1],
             { } number => number.ToString(CultureInfo.InvariantCulture),
             null => string.Create(CultureInfo.InvariantCulture, $"{red},{green},{blue}"),

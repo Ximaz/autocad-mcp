@@ -54,7 +54,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
-        Assert.Equal(["get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["get_drawing_info", "get_entities", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -94,7 +94,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
         var answers = await ServerExchange.ExchangeAsync(folder, AddSampleTools, [Discover, List], TestContext.Current.CancellationToken);
 
         Assert.Empty(Problems(answers[0], answers[1]));
-        Assert.Equal(["a_tool", "b_tool", "get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "get_drawing_info", "get_entities", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -111,7 +111,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal(JsonValueKind.False, answers[0]["capabilities"]?["tools"]?["listChanged"]?.GetValueKind());
-        Assert.Equal(["a_tool", "b_tool", "get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "get_drawing_info", "get_entities", "list_layers", "manage_layers", "query_entities", "use_drawing"], Names(answers[1]));
         Assert.Null(answers[1]["ttlMs"]);
         Assert.Null(answers[1]["cacheScope"]);
     }
@@ -172,17 +172,27 @@ public sealed partial class ToolCatalogueTests : IDisposable
     }
 
     [Fact]
-    public void The_whole_catalogue_must_fit_in_4000_tokens()
+    public void What_the_model_reads_must_fit_in_4000_tokens()
     {
-        // Everything but the title, which then makes 15,999 characters, then 16,000.
-        var others = new JsonArray(JsonNode.Parse(GoodTool)).ToJsonString().Length - "Good tool".Length
+        // Everything but the schema's description, which then makes 15,999 characters, then 16,000.
+        var tool = JsonNode.Parse(GoodTool)!;
+        tool["inputSchema"]!["description"] = "";
+        var others = "good_tool".Length + "Does one thing.".Length + tool["inputSchema"]!.ToJsonString().Length
             + ToolCatalogue.Instructions.Length;
-        Assert.Empty(ProblemsWith(tools => tools[0]!["title"] = new string('a', 15_999 - others)));
+        Assert.Empty(ProblemsWith(tools => tools[0]!["inputSchema"]!["description"] = new string('a', 15_999 - others)));
 
         Assert.Equal(
             ["The tools and instructions use about 4000 tokens, but must use fewer than 4000."],
-            ProblemsWith(tools => tools[0]!["title"] = new string('a', 16_000 - others)));
+            ProblemsWith(tools => tools[0]!["inputSchema"]!["description"] = new string('a', 16_000 - others)));
     }
+
+    [Fact]
+    public void The_title_and_outputSchema_don_t_count_in_the_tokens() =>
+        Assert.Empty(ProblemsWith(tools =>
+        {
+            tools[0]!["title"] = new string('a', 20_000);
+            tools[0]!["outputSchema"]!["description"] = new string('a', 20_000);
+        }));
 
     [Fact]
     public void The_server_must_say_how_to_cache_the_list_and_that_it_never_changes()
@@ -264,8 +274,12 @@ public sealed partial class ToolCatalogueTests : IDisposable
                 $"{name}: openWorldHint isn't false.");
         }
 
-        // Estimated as characters / 4.
-        var tokens = (tools.ToJsonString().Length + instructions.Length) / 4;
+        // Estimated as characters / 4, of what a client sends the model for a direct call: OpenCode
+        // sends each name, description and inputSchema, not the title, outputSchema or annotations.
+        // Measured with gpt-oss:20b (LLM-01, #77), 6 tools: about 2 characters per token.
+        var sent = tools.Sum(tool => tool!["name"]?.GetValue<string>().Length + tool["description"]?.GetValue<string>().Length
+            + tool["inputSchema"]?.ToJsonString().Length ?? 0);
+        var tokens = (sent + instructions.Length) / 4;
         Check(tokens < 4000, $"The tools and instructions use about {tokens} tokens, but must use fewer than 4000.");
         return problems;
 

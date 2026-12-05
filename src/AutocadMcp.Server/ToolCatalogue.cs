@@ -40,6 +40,7 @@ internal static class ToolCatalogue
     [
         Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
+        Tool(typeof(EntityTools), nameof(EntityTools.GetEntities)),
         Tool(typeof(EntityTools), nameof(EntityTools.QueryEntities)),
         Tool(typeof(LayerTools), nameof(LayerTools.ListLayers)),
         Tool(typeof(LayerTools), nameof(LayerTools.ManageLayers)),

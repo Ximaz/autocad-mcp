@@ -173,6 +173,305 @@
       }
     },
     {
+      "name": "get_entities",
+      "title": "Get entities",
+      "description": "Gives the details of entities of this conversation's drawing, by handle, a page at a time: type, layer, color, linetype, lineweight, and the geometry of lines, circles, arcs, lightweight polylines, texts, mtexts and inserts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handles": {
+            "description": "The entities' handles, like those that query_entities gives.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "offset": {
+            "description": "The first handle to give, from 0.",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "handles"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "nextOffset": {
+            "description": "Where the next page starts. Absent on the last page.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "description": "As it was asked.",
+                  "type": "string"
+                },
+                "error": {
+                  "description": "not_found if the drawing has no entity with this handle, or it was erased. Then no other field is given.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "version_mismatch",
+                    "not_ready",
+                    "drawing_closed",
+                    "connection_lost",
+                    "busy",
+                    "timeout",
+                    "cancelled",
+                    "invalid_arguments",
+                    "not_found",
+                    "unknown_method",
+                    "frame_too_large",
+                    "handler_failed",
+                    null
+                  ]
+                },
+                "type": {
+                  "description": "DXF name, like LINE or INSERT. Other types than those below only have the common fields.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "layer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "color": {
+                  "description": "ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta or white for 1 to 7, the color number for 8 to 255, or \"r,g,b\" for a true color.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "linetype": {
+                  "description": "ByLayer, ByBlock or a linetype's name.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lineweight": {
+                  "description": "ByLayer, ByBlock, Default, or millimeters, like 0.25.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "description": "LINE. Every point is [x, y, z] in the drawing's coordinates (WCS).",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "end": {
+                  "description": "LINE.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "center": {
+                  "description": "CIRCLE and ARC.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "radius": {
+                  "description": "CIRCLE and ARC.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "startAngle": {
+                  "description": "ARC, in degrees, counterclockwise from the X axis.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "endAngle": {
+                  "description": "ARC, in degrees, counterclockwise from the X axis.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "vertices": {
+                  "description": "LWPOLYLINE: the first 100 vertices.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "vertexCount": {
+                  "description": "LWPOLYLINE: how many vertices it has.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "bulges": {
+                  "description": "LWPOLYLINE: the bulge of the segment after each vertex given (0 for a straight one), only if one isn't straight.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "closed": {
+                  "description": "LWPOLYLINE.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "content": {
+                  "description": "TEXT and MTEXT: the first 1,000 characters, MTEXT without its formatting codes.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contentLength": {
+                  "description": "TEXT and MTEXT: the whole content's length, only if it was cut.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "position": {
+                  "description": "TEXT, MTEXT and INSERT: the insertion point.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "height": {
+                  "description": "TEXT and MTEXT.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "rotation": {
+                  "description": "TEXT, MTEXT and INSERT, in degrees, counterclockwise from the X axis.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "block": {
+                  "description": "INSERT: the block's name, even for a dynamic block.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "scale": {
+                  "description": "INSERT: [x, y, z] scale factors.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "attributes": {
+                  "description": "INSERT: the attribute values by tag, each cut to 1,000 characters.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "returned",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get entities",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "list_layers",
       "title": "List layers",
       "description": "Lists the layers of this conversation's drawing, a page at a time: name, on, frozen, locked, color, linetype, lineweight, plottable, and which one is current.",
