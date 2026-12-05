@@ -1,0 +1,55 @@
+// autocad-mcp: OpenCode configuration template (PKG-03), tested with OpenCode 2.4.2 on Windows.
+//
+// 1. Copy this file to %USERPROFILE%\.config\opencode\opencode.jsonc. OpenCode also reads
+//    opencode.json in that folder: if you have one, move its settings into this file, then
+//    delete it.
+// 2. Replace <ollama-host> below with the address of your Ollama server.
+// 3. Offline computers: set these two Windows user variables, then sign out and back in. The
+//    desktop app starts OpenCode's background service, which inherits them.
+//        setx OPENCODE_DISABLE_AUTOUPDATE 1
+//        setx OPENCODE_DISABLE_MODELS_FETCH 1
+//    With the standalone CLI, use "opencode service set env" or "--standalone" instead.
+{
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "model": "ollama/gpt-oss:20b",
+  "providers": {
+    "ollama": {
+      "settings": { "baseURL": "http://<ollama-host>:11434/v1" },
+      "models": {
+        // The context that the Ollama server really uses. Without it, OpenCode takes the model's
+        // maximum (131,072 tokens for gpt-oss:20b), and summarises long conversations too late.
+        "gpt-oss:20b": { "limit": { "context": 32768, "output": 8192 } }
+      }
+    }
+  },
+  // The default, 15,000 tokens, is nearly half of a 32K context.
+  "compaction": { "keep": { "tokens": 6000 } },
+  "mcp": {
+    "servers": {
+      "autocad": {
+        "type": "local",
+        // Where the bundle puts the server.
+        "command": ["C:\\Program Files\\Autodesk\\ApplicationPlugins\\AutocadMcp.bundle\\Contents\\Server\\AutocadMcp.Server.exe"],
+        "environment": {},
+        // Plain tool calls. Small models do worse with Code Mode, OpenCode's default, where the
+        // model calls tools through generated JavaScript.
+        "codemode": false,
+        "protocol": "auto",
+        // In milliseconds. "execution" is above the server's own limit, so its answer arrives.
+        "timeout": { "startup": 30000, "catalog": 30000, "execution": 600000 }
+      }
+    }
+  },
+  "permissions": [
+    // OpenCode allows every tool by default. With this rule, every autocad tool asks you first,
+    // including the tools of later versions.
+    { "action": "autocad_*", "resource": "*", "effect": "ask" }
+    // Add your own rules after it, in this array: the last rule that matches wins. For example:
+    //   { "action": "autocad_get_*", "resource": "*", "effect": "allow" },
+    //   { "action": "autocad_delete_entities", "resource": "*", "effect": "deny" }
+    // At a prompt, "Allow always" saves an allow rule for that tool in the current project.
+    // Don't put autocad rules in an agent's own "permissions": OpenCode adds them last, so they
+    // would win over these.
+  ]
+}

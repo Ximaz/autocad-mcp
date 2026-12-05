@@ -32,6 +32,8 @@
     <Compile Include="..\..\src\Shared\**\*.cs" LinkBase="Shared" Condition="'$(TargetFramework)' != 'net10.0'" />
     <!-- The bundle's description (PKG-01), as it is in the repo. -->
     <None Include="..\..\src\AutocadMcp.Plugin\PackageContents.xml" Link="PackageContents.xml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The OpenCode template that the release ships (PKG-03). -->
+    <None Include="..\..\build\opencode.jsonc" Link="opencode.jsonc" CopyToOutputDirectory="PreserveNewest" />
     <!-- Where the snapshots are in the repo (TST-04): tests compare them, and update them in place. -->
     <AssemblyMetadata Include="Snapshots" Value="$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory), '..', 'snapshots'))" />
   </ItemGroup>
