@@ -51,6 +51,7 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
     /// </summary>
     /// <param name="method">The plugin's method to run.</param>
     /// <param name="parameters">A JSON object.</param>
+    /// <param name="drawingId">The drawing to run in. Null for methods that use none.</param>
     /// <param name="timeoutMs">For the whole request, including connecting. The answer can take 1 more second.</param>
     /// <param name="progress">Runs on the thread that reads the answers, so it must be fast and never throw.</param>
     /// <param name="cancellationToken">Also cancels the request in the plugin.</param>
@@ -58,6 +59,7 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
     public async Task<Response> SendAsync(
         string method,
         JsonElement parameters,
+        string? drawingId,
         int timeoutMs,
         IProgress<Progress>? progress,
         CancellationToken cancellationToken)
@@ -69,6 +71,7 @@ public sealed class PipeClient(Func<string> findPipe, Hello hello, Action<string
             Id = Interlocked.Increment(ref lastId),
             Method = method,
             Params = parameters,
+            DrawingId = drawingId,
             TimeoutMs = timeoutMs,
         };
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -106,8 +106,10 @@ doesn't change your OpenCode settings: follow the steps at the top of the templa
 1. Start AutoCAD and open a drawing.
 2. Type `MCPSTATUS`. It shows the plugin's version, and `Connected servers: 0`. AutoCAD's command
    line only shows the last lines: press F2 to see them all.
-3. Start OpenCode and ask: **What drawing is open?**
-4. OpenCode asks whether to allow `autocad_get_drawing_info`: allow it.
+3. Start OpenCode and ask: **Use the drawing selected in AutoCAD, and describe it.** The assistant
+   only works in a drawing you name, or in the selected one when you ask for it.
+4. OpenCode asks whether to allow `autocad_use_drawing`, then `autocad_get_drawing_info`: allow
+   them.
 5. The answer names your drawing, its units and what it contains. `MCPSTATUS` now shows
    `Connected servers: 1`.
 

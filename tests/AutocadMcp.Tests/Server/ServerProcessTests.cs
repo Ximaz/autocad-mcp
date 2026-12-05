@@ -22,6 +22,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
     private const int LimitMs = 60_000;
     private const string Secret = "SECRET";
     private const string WindowsOnly = "AutoCAD's pipes are only searched for on Windows.";
+    private const string UseSelected = """{"drawing":"selected"}""";
 
     private const string ModernParams =
         """
@@ -71,7 +72,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Equal("2026-07-28", client.NegotiatedProtocolVersion);
         Assert.Equal("autocad-mcp", client.ServerInfo?.Name);
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal("get_drawing_info", Assert.Single(tools).Name);
+        Assert.Equal(["get_drawing_info", "use_drawing"], tools.Select(tool => tool.Name));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -87,8 +88,10 @@ public sealed class ServerProcessTests : IAsyncDisposable
         StartPlugin(PipeHostTests.Ack, Plugin);
         using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
 
-        var result = await CallAsync(server, 2, token);
+        var chosen = await CallAsync(server, 2, "use_drawing", UseSelected, token);
+        var result = await CallAsync(server, 3, "get_drawing_info", "{}", token);
 
+        Assert.Equal(@"C:\Plans\A.dwg", chosen.GetProperty("structuredContent").GetProperty("drawing").GetString());
         Assert.False(result.TryGetProperty("isError", out _));
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse(DrawingInfoTests.Samples["saved"].Json),
@@ -110,9 +113,9 @@ public sealed class ServerProcessTests : IAsyncDisposable
         var token = TestContext.Current.CancellationToken;
         using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
 
-        Assert.Equal("not_ready", Code(await CallAsync(server, 2, token)));
+        Assert.Equal("not_ready", Code(await CallAsync(server, 2, "use_drawing", UseSelected, token)));
         StartPlugin(PipeHostTests.Ack, Plugin);
-        Assert.False((await CallAsync(server, 3, token)).TryGetProperty("isError", out _));
+        Assert.False((await CallAsync(server, 3, "use_drawing", UseSelected, token)).TryGetProperty("isError", out _));
 
         await CloseAsync(server, token);
     }
@@ -130,7 +133,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         StartPlugin(PipeHostTests.Ack with { ProtocolVersion = Handshake.ProtocolVersion + 1 }, Plugin);
         using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
 
-        var result = await CallAsync(server, 2, token);
+        var result = await CallAsync(server, 2, "use_drawing", UseSelected, token);
 
         Assert.Equal("version_mismatch", Code(result));
         Assert.Equal(
@@ -156,7 +159,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
                 Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}")));
         using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
 
-        var result = await CallAsync(server, 2, token);
+        var result = await CallAsync(server, 2, "use_drawing", UseSelected, token);
 
         Assert.Equal("unknown_method", Code(result));
         Assert.Equal(
@@ -172,7 +175,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         var token = TestContext.Current.CancellationToken;
         using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, null));
 
-        var result = await CallAsync(server, 2, token);
+        var result = await CallAsync(server, 2, "use_drawing", UseSelected, token);
 
         Assert.Equal("not_ready", Code(result));
         Assert.Equal(
@@ -197,7 +200,9 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Contains("2026-07-28", discovered.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()));
         Assert.True(discovered.GetProperty("capabilities").TryGetProperty("tools", out _));
         AssertIsOurServer(discovered.GetProperty("_meta").GetProperty("io.modelcontextprotocol/serverInfo"));
-        Assert.Equal("get_drawing_info", Assert.Single(listed.GetProperty("tools").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(
+            ["get_drawing_info", "use_drawing"],
+            listed.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }
 
@@ -213,7 +218,9 @@ public sealed class ServerProcessTests : IAsyncDisposable
 
         Assert.Equal("2025-06-18", initialized.GetProperty("protocolVersion").GetString());
         AssertIsOurServer(initialized.GetProperty("serverInfo"));
-        Assert.Equal("get_drawing_info", Assert.Single(listed.GetProperty("tools").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(
+            ["get_drawing_info", "use_drawing"],
+            listed.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }
 
@@ -349,11 +356,12 @@ public sealed class ServerProcessTests : IAsyncDisposable
         }
     }
 
-    private static Task<JsonElement> CallAsync(Process server, int id, CancellationToken cancellationToken) =>
+    private static Task<JsonElement> CallAsync(
+        Process server, int id, string tool, string arguments, CancellationToken cancellationToken) =>
         AskAsync(
             server,
             id,
-            $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"get_drawing_info","arguments":{}}}""",
+            $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"{{{{tool}}}}","arguments":{{{{arguments}}}}}}""",
             cancellationToken);
 
     private static string? Text(JsonElement result) => result.GetProperty("content")[0].GetProperty("text").GetString();
@@ -361,17 +369,25 @@ public sealed class ServerProcessTests : IAsyncDisposable
     private static string? Code(JsonElement result) =>
         result.GetProperty("_meta").GetProperty(ToolErrors.MetaKey).GetProperty("code").GetString();
 
-    // Like the real plugin with a drawing open.
+    // Like the real plugin with a drawing open, whose ID is d1.
     private static Task<Response> Plugin(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
-        Task.FromResult(
-            request.Method == DrawingInfo.Method
-                ? new Response
-                {
-                    Id = request.Id,
-                    Result = JsonSerializer.SerializeToElement(
-                        DrawingInfoTests.Samples["saved"].Info, ProtocolJsonContext.Default.DrawingInfo),
-                }
-                : Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
+        Task.FromResult(request.Method switch
+        {
+            DrawingList.Method => new Response
+            {
+                Id = request.Id,
+                Result = JsonSerializer.SerializeToElement(
+                    new DrawingList { Drawings = [new ListedDrawing { Id = "d1", Name = @"C:\Plans\A.dwg", Active = true }] },
+                    ProtocolJsonContext.Default.DrawingList),
+            },
+            DrawingInfo.Method when request.DrawingId == "d1" => new Response
+            {
+                Id = request.Id,
+                Result = JsonSerializer.SerializeToElement(
+                    DrawingInfoTests.Samples["saved"].Info, ProtocolJsonContext.Default.DrawingInfo),
+            },
+            _ => Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"),
+        });
 
     private static async Task CloseAsync(Process server, CancellationToken cancellationToken)
     {

@@ -47,7 +47,7 @@ public sealed class StatusReportTests
     public void With_no_failure_the_report_says_so() =>
         Assert.Equal(
             """
-            autocad-mcp plugin 0.1.0+abc, protocol 1
+            autocad-mcp plugin 0.1.0+abc, protocol 2
             Pipe: autocad-mcp-1234
             Connected servers: 1 (at most 4)
             Requests waiting or running: 2
@@ -82,7 +82,7 @@ public sealed class StatusReportTests
 
         Assert.Equal(
             """
-            autocad-mcp plugin 0.1.0, protocol 1
+            autocad-mcp plugin 0.1.0, protocol 2
             Pipe: pipe
             Connected servers: 0 (at most 4)
             Requests waiting or running: 0

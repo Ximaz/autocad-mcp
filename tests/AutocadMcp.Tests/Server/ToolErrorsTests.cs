@@ -28,6 +28,15 @@ public sealed class ToolErrorsTests : IDisposable
         ["not_ready"] = (
             "No drawing is open in AutoCAD.",
             "No drawing is open in AutoCAD. Only the user can fix this, so tell them."),
+        ["drawing_closed"] = (
+            @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done.",
+            @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done. "
+            + "Ask the user which drawing to use now, then call use_drawing."),
+        ["no_drawing"] = (
+            "This conversation has no drawing yet, so nothing was done.",
+            "This conversation has no drawing yet, so nothing was done. If the user named a drawing that is open in AutoCAD, "
+            + "or asked for the one selected there, call use_drawing with its name or \"selected\". Otherwise, ask the user "
+            + "which drawing to use: if you worked in one earlier, ask whether to continue in it."),
         ["busy"] = (
             "AutoCAD is busy: a command or a dialog is open, or another request is running. This request did not run.",
             "AutoCAD is busy: a command or a dialog is open, or another request is running. This request did not run. "
@@ -81,7 +90,7 @@ public sealed class ToolErrorsTests : IDisposable
         string[] codes =
         [
             .. Enum.GetValues<ErrorCode>().Select(ToolErrors.NameOf),
-            "validation_failed", "readonly_mode", "audit_unavailable", "internal_error",
+            "validation_failed", "readonly_mode", "audit_unavailable", "no_drawing", "internal_error",
         ];
         Assert.Equal(codes.Order(StringComparer.Ordinal), ToolErrors.Codes.Order(StringComparer.Ordinal));
         Assert.Equal(codes.Order(StringComparer.Ordinal), Snapshot.Keys.Order(StringComparer.Ordinal));

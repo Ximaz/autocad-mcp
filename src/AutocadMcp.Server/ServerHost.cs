@@ -54,6 +54,7 @@ internal static class ServerHost
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = StopTimeLimit);
         builder.Services.AddSingleton(autocad);
         builder.Services.AddSingleton(settings);
+        builder.Services.AddSingleton<Conversations>();
 
         // Never below Information: at Trace, the SDK logs whole messages, with drawing content.
         // Only MCP messages go to stdout, so the console log goes to stderr. Clients can keep it in

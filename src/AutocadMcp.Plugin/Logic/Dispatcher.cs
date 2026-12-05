@@ -24,7 +24,8 @@ internal delegate Response? Handler<in TParams, TDrawing>(TParams parameters, Ha
 /// <summary>What a handler needs, apart from its params.</summary>
 /// <param name="RequestId">The response's ID.</param>
 /// <param name="Drawing">
-/// The only drawing to use. Never use the active one: the user can switch between two steps.
+/// The only drawing to use, the one the request names. Never use the active one: the user can
+/// work in another drawing meanwhile (SRV-12).
 /// </param>
 /// <param name="CancellationToken">Cancelled if the client no longer wants the answer.</param>
 /// <param name="Progress">Tells the client how far the request has got, without waiting.</param>
@@ -32,12 +33,14 @@ internal sealed record HandlerContext<TDrawing>(
     long RequestId, TDrawing Drawing, CancellationToken CancellationToken, IProgress<Progress> Progress);
 
 /// <summary>
-/// Finds the handler of each request and runs it through the queue. An exception becomes an
-/// error response, and its stack trace only goes to the log, without its message.
+/// Finds the handler of each request and runs it through the queue, in the drawing it names. An
+/// exception becomes an error response, and its stack trace only goes to the log, without its
+/// message. Also answers <see cref="DrawingList.Method"/>, which gives the drawings' IDs.
 /// </summary>
 /// <typeparam name="TDrawing">AutoCAD's Document, or a fake one in the tests.</typeparam>
 /// <param name="queue">Runs the handlers.</param>
 /// <param name="getActiveDrawing">Called on the main thread. Null if no drawing is open.</param>
+/// <param name="getOpenDrawings">Called on the main thread.</param>
 /// <param name="lockDrawing">Called on the main thread. Disposing the result releases the lock.</param>
 /// <param name="nameOf">
 /// Called on the main thread. The drawing's full path, or its name if it was never saved. Each
@@ -47,6 +50,7 @@ internal sealed record HandlerContext<TDrawing>(
 internal sealed class Dispatcher<TDrawing>(
     RequestQueue queue,
     Func<TDrawing?> getActiveDrawing,
+    Func<IEnumerable<TDrawing>> getOpenDrawings,
     Func<TDrawing, IDisposable> lockDrawing,
     Func<TDrawing, string> nameOf,
     Action<string> log)
@@ -54,11 +58,11 @@ internal sealed class Dispatcher<TDrawing>(
 {
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
 
-    // Only used on the main thread: the drawing of the last request that started, or null if it
-    // was closed. One is enough, because no other request runs between a request's steps.
-    private TDrawing? drawing;
+    // Only used on the main thread. The ID of each open drawing that has one. A GUID, so that a
+    // server never takes a drawing for one that was closed, even in an AutoCAD started since.
+    private readonly Dictionary<TDrawing, string> ids = [];
 
-    public IReadOnlyList<string> Methods => [.. entries.Keys];
+    public IReadOnlyList<string> Methods => [.. entries.Keys, DrawingList.Method];
 
     /// <summary>Call it before the first request.</summary>
     /// <param name="method">The name that requests use.</param>
@@ -98,13 +102,22 @@ internal sealed class Dispatcher<TDrawing>(
     /// Call it on the main thread just before AutoCAD closes a drawing, while it can still be
     /// compared: later, a new drawing could be mistaken for it.
     /// </summary>
-    public void DrawingClosing(TDrawing closing)
+    /// <remarks>
+    /// The dictionary compares with Equals, not references: AutoCAD can use several objects for
+    /// one drawing.
+    /// </remarks>
+    public void DrawingClosing(TDrawing closing) => ids.Remove(closing);
+
+    /// <summary>Call it on the main thread. Gives the drawing an ID if it has none.</summary>
+    public string IdOf(TDrawing open)
     {
-        // Not ==, which would compare references: AutoCAD can use several objects for one drawing.
-        if (closing.Equals(drawing))
+        if (!ids.TryGetValue(open, out var id))
         {
-            drawing = null;
+            id = Guid.NewGuid().ToString("N");
+            ids.Add(open, id);
         }
+
+        return id;
     }
 
     /// <summary>Never call it on the main thread.</summary>
@@ -112,10 +125,21 @@ internal sealed class Dispatcher<TDrawing>(
     public Task<Response> RunAsync(
         Request request, IProgress<Progress> progress, CancellationToken cancellationToken)
     {
+        if (request.Method == DrawingList.Method)
+        {
+            return queue.RunAsync(request, () => Protect(request, () => ListDrawings(request.Id), cancellationToken), cancellationToken);
+        }
+
         if (!entries.TryGetValue(request.Method, out var entry))
         {
             return Task.FromResult(
                 Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
+        }
+
+        if (request.DrawingId is not { } drawingId)
+        {
+            return Task.FromResult(
+                Response.Failure(request.Id, ErrorCode.InvalidArguments, $"{request.Method} needs the ID of a drawing."));
         }
 
         // Not on the main thread, so large params don't block AutoCAD. Mistakes are also
@@ -153,12 +177,13 @@ internal sealed class Dispatcher<TDrawing>(
 
         Response? RunStep()
         {
+            // At each step, because the drawing can be closed between two.
+            var drawing = ids.FirstOrDefault(pair => pair.Value == drawingId).Key;
             if (context is null)
             {
-                drawing = getActiveDrawing();
                 if (drawing is null)
                 {
-                    return Response.Failure(request.Id, ErrorCode.NotReady, "No drawing is open in AutoCAD.");
+                    return Response.Failure(request.Id, ErrorCode.DrawingClosed, "The request's drawing isn't open in AutoCAD.");
                 }
 
                 context = new HandlerContext<TDrawing>(request.Id, drawing, cancellationToken, progress);
@@ -177,6 +202,16 @@ internal sealed class Dispatcher<TDrawing>(
             using var drawingLock = entry.ChangesDrawing ? lockDrawing(context.Drawing) : null;
             return run!(context);
         }
+    }
+
+    private Response ListDrawings(long requestId)
+    {
+        var active = getActiveDrawing();
+        var list = new DrawingList
+        {
+            Drawings = [.. getOpenDrawings().Select(open => new ListedDrawing { Id = IdOf(open), Name = nameOf(open), Active = open.Equals(active) })],
+        };
+        return new Response { Id = requestId, Result = JsonSerializer.SerializeToElement(list, ProtocolJsonContext.Default.DrawingList) };
     }
 
     /// <summary>

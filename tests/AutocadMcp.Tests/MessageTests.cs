@@ -84,7 +84,7 @@ public class MessageTests
     {
         string[] names =
         [
-            "version_mismatch", "not_ready", "connection_lost", "busy", "timeout", "cancelled",
+            "version_mismatch", "not_ready", "drawing_closed", "connection_lost", "busy", "timeout", "cancelled",
             "invalid_arguments", "not_found", "unknown_method", "frame_too_large", "handler_failed",
         ];
 

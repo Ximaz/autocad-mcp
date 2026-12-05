@@ -1,10 +1,10 @@
 {
-  "instructions": "Tools for the drawing that is open in AutoCAD on this computer. AutoCAD must be running, with the autocad-mcp plugin loaded. When a tool fails, do what its message says.",
+  "instructions": "Tools for the drawings open in AutoCAD on this computer. Each conversation works only in its own drawing (see use_drawing). AutoCAD must be running, with the autocad-mcp plugin loaded. When a tool fails, do what its message says.",
   "tools": [
     {
       "name": "get_drawing_info",
       "title": "Get drawing info",
-      "description": "Describes the drawing that is open in AutoCAD: its file, units, extents, what model space contains, and how many layers, blocks and layouts it has. Also lists the open drawings. Use it first, to learn about the drawing before using other tools.",
+      "description": "Describes this conversation's drawing (see use_drawing): its file, units, extents, what model space contains, and how many layers, blocks and layouts it has. Also lists the open drawings. Use it first, to learn about the drawing before using other tools.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -25,8 +25,11 @@
             ]
           },
           "modified": {
-            "description": "True if it changed since it was last saved (DBMOD).",
-            "type": "boolean"
+            "description": "True if it changed since it was last saved (DBMOD). Missing if it isn't the active drawing: AutoCAD only gives it for that one.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "insunits": {
             "description": "INSUNITS code.",
@@ -145,7 +148,6 @@
         },
         "required": [
           "name",
-          "modified",
           "insunits",
           "units",
           "entities",
@@ -164,6 +166,82 @@
       },
       "annotations": {
         "title": "Get drawing info",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "use_drawing",
+      "title": "Use a drawing",
+      "description": "Chooses the drawing that this conversation works in: the other tools only use that one. Give drawing only if the user named a drawing that is open in AutoCAD, or asked for the one selected there. Without drawing, it changes nothing. Gives this conversation's drawing and the open drawings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "drawing": {
+            "description": "The name or full path of an open drawing, or \"selected\" for the one selected in AutoCAD.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "drawing": {
+            "description": "This conversation's drawing: its full path, or its name if it was never saved. Missing if it has none yet.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closed": {
+            "description": "True if that drawing was closed in AutoCAD. Then ask the user which drawing to use.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "openDrawings": {
+            "description": "The open drawings: full path, or name if never saved. Active is the one selected in AutoCAD.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "active"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "openDrawings"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Use a drawing",
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,

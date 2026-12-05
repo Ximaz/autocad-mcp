@@ -17,8 +17,9 @@ internal static class ToolCatalogue
 {
     /// <summary>A short first version. LLM-02 improves it, within the 4,000-token budget.</summary>
     public const string Instructions =
-        "Tools for the drawing that is open in AutoCAD on this computer. AutoCAD must be running, "
-        + "with the autocad-mcp plugin loaded. When a tool fails, do what its message says.";
+        "Tools for the drawings open in AutoCAD on this computer. Each conversation works only in its own "
+        + "drawing (see use_drawing). AutoCAD must be running, with the autocad-mcp plugin loaded. "
+        + "When a tool fails, do what its message says.";
 
     // Not longer: a client that keeps the list between two server versions could use an old one.
     private static readonly TimeSpan CacheTime = TimeSpan.FromHours(1);
@@ -35,7 +36,11 @@ internal static class ToolCatalogue
     };
 
     /// <summary>All the tools.</summary>
-    public static IEnumerable<McpServerTool> Tools => [Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo))];
+    public static IEnumerable<McpServerTool> Tools =>
+    [
+        Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
+        Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
+    ];
 
     /// <summary>How the results are written as JSON.</summary>
     public static JsonSerializerOptions SerializerOptions => Options.SerializerOptions!;

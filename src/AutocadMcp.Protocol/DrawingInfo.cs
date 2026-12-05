@@ -22,8 +22,8 @@ public sealed record DrawingInfo
     [Description("Full path. Missing if the drawing was never saved.")]
     public string? Path { get; init; }
 
-    [Description("True if it changed since it was last saved (DBMOD).")]
-    public required bool Modified { get; init; }
+    [Description("True if it changed since it was last saved (DBMOD). Missing if it isn't the active drawing: AutoCAD only gives it for that one.")]
+    public bool? Modified { get; init; }
 
     [Description("INSUNITS code.")]
     public required int Insunits { get; init; }
@@ -81,5 +81,28 @@ public sealed record EntityTypeCount
 public sealed record OpenDrawing
 {
     public required string Name { get; init; }
+    public required bool Active { get; init; }
+}
+
+/// <summary>
+/// The open drawings, from the plugin's list_drawings method, which takes <see cref="NoParams"/>
+/// and no drawing (SRV-12).
+/// </summary>
+public sealed record DrawingList
+{
+    public const string Method = "list_drawings";
+
+    public required IReadOnlyList<ListedDrawing> Drawings { get; init; }
+}
+
+public sealed record ListedDrawing
+{
+    /// <summary>Never used again for another drawing, even after AutoCAD restarts.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>The full path, or the name if the drawing was never saved.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>True for the drawing selected in AutoCAD.</summary>
     public required bool Active { get; init; }
 }

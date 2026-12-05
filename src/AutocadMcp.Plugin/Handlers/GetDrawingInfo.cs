@@ -54,9 +54,11 @@ internal static class GetDrawingInfo
                 Name = Path.GetFileName(drawing.Name),
                 Path = drawing.IsNamedDrawing ? drawing.Name : null,
 
-                // DBMOD is the active drawing's. In this request's only step, it is this one: the
-                // dispatcher has just taken it.
-                Modified = Convert.ToInt32(Application.GetSystemVariable("DBMOD"), CultureInfo.InvariantCulture) != 0,
+                // DBMOD is the active drawing's, and AutoCAD has no other way to know this outside
+                // AcMgd. Activating the drawing would disturb the user, who may work in another one.
+                Modified = drawing.IsActive
+                    ? Convert.ToInt32(Application.GetSystemVariable("DBMOD"), CultureInfo.InvariantCulture) != 0
+                    : null,
                 Insunits = (int)database.Insunits,
                 Units = DrawingSummary.UnitsName((int)database.Insunits),
 

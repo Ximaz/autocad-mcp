@@ -89,6 +89,7 @@ public sealed class EntryPoint : IExtensionApplication
         var handlers = new Dispatcher<Document>(
             requests,
             () => Application.DocumentManager.MdiActiveDocument,
+            () => Application.DocumentManager.Cast<Document>(),
             static document => document.LockDocument(),
             static document => document.Name,
             log.Write);

@@ -3,6 +3,7 @@ using System.Text.Json;
 using AutocadMcp.Protocol;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace AutocadMcp.Server;
@@ -20,7 +21,8 @@ internal static class Autocad
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
-    /// Runs one of the plugin's methods, within AUTOCAD_MCP_TIMEOUT (SRV-07). Connects first if
+    /// Runs one of the plugin's methods that use no drawing, like
+    /// <see cref="DrawingList.Method"/>, within AUTOCAD_MCP_TIMEOUT (SRV-07). Connects first if
     /// needed: the server starts without AutoCAD, and reconnects after losing it. Never sends
     /// the request twice.
     /// </summary>
@@ -30,20 +32,22 @@ internal static class Autocad
     /// <param name="cancellationToken">The tool's token.</param>
     /// <returns>The plugin's result.</returns>
     /// <exception cref="ToolException">The plugin's error, or the connection's.</exception>
-    public static async Task<JsonElement> RunAsync(
-        McpServer server, string method, JsonElement parameters, CancellationToken cancellationToken)
-    {
-        var plugin = server.Services!.GetRequiredService<PipeClient>();
-        var timeout = server.Services!.GetRequiredService<Settings>().Timeout;
-        var response = await plugin.SendAsync(method, parameters, Milliseconds(timeout), progress: null, cancellationToken);
-        Audit.Used(response);
+    public static Task<JsonElement> RunAsync(
+        McpServer server, string method, JsonElement parameters, CancellationToken cancellationToken) =>
+        RunAsync(server, method, parameters, null, cancellationToken);
 
-        // A cancelled call has no result.
-        cancellationToken.ThrowIfCancellationRequested();
-        return response.Error is { } error
-            ? throw new ToolException(error)
-            : response.Result ?? throw new InvalidOperationException("The plugin's answer has no result.");
-    }
+    /// <summary>Like the other RunAsync, in the conversation's drawing (SRV-12).</summary>
+    /// <param name="call">The tool's own parameter, which the SDK fills in.</param>
+    /// <param name="method">Like in the other RunAsync.</param>
+    /// <param name="parameters">A JSON object.</param>
+    /// <param name="cancellationToken">The tool's token.</param>
+    /// <exception cref="ToolException">
+    /// Also <see cref="ToolErrors.NoDrawing"/> if the conversation has no drawing, and
+    /// <see cref="ErrorCode.DrawingClosed"/> if its drawing was closed. Then nothing was done.
+    /// </exception>
+    public static Task<JsonElement> RunAsync(
+        RequestContext<CallToolRequestParams> call, string method, JsonElement parameters, CancellationToken cancellationToken) =>
+        RunAsync(call.Server, method, parameters, DrawingOf(call), cancellationToken);
 
     /// <summary>
     /// Runs one of the plugin's batch methods (PLG-04), in requests of <see cref="ChunkSize"/>
@@ -55,7 +59,7 @@ internal static class Autocad
     /// MCP sends no answer to a cancelled call, so the result after a cancellation is for this
     /// server only, like the audit log (SRV-08).
     /// </remarks>
-    /// <param name="server">The tool's own parameter, which the SDK fills in.</param>
+    /// <param name="call">The tool's own parameter, which the SDK fills in.</param>
     /// <param name="method">The plugin's method, which answers a <see cref="BatchResult"/>.</param>
     /// <param name="items">All the call's items.</param>
     /// <param name="makeParams">The params of one request, a JSON object, with these items.</param>
@@ -64,18 +68,20 @@ internal static class Autocad
     /// <exception cref="ToolException">
     /// <see cref="ErrorCode.Timeout"/> if the whole call takes more than AUTOCAD_MCP_TIMEOUT
     /// (SRV-07). The request in progress is cancelled, no other one is sent, and the message
-    /// says how many items were done.
+    /// says how many items were done. Like the other RunAsync for the conversation's drawing,
+    /// which is the same for all the requests, even if it is closed between two.
     /// </exception>
     public static async Task<BatchResult> RunBatchAsync<TItem>(
-        McpServer server,
+        RequestContext<CallToolRequestParams> call,
         string method,
         IReadOnlyList<TItem> items,
         Func<TItem[], JsonElement> makeParams,
         IProgress<ProgressNotificationValue> progress,
         CancellationToken cancellationToken)
     {
-        var plugin = server.Services!.GetRequiredService<PipeClient>();
-        var timeout = server.Services!.GetRequiredService<Settings>().Timeout;
+        var drawing = DrawingOf(call);
+        var plugin = call.Services!.GetRequiredService<PipeClient>();
+        var timeout = call.Services!.GetRequiredService<Settings>().Timeout;
         var start = TimeProvider.System.GetTimestamp();
         var forward = Forward(progress, TimeProvider.System);
         var ok = 0;
@@ -97,8 +103,13 @@ internal static class Autocad
 
             var offset = sent;
             var response = await plugin.SendAsync(
-                method, makeParams(chunk), Milliseconds(left), new Overall(forward, offset, items.Count), cancellationToken);
+                method, makeParams(chunk), drawing.Id, Milliseconds(left), new Overall(forward, offset, items.Count), cancellationToken);
             Audit.Used(response);
+            if (response.Error?.Code == ErrorCode.DrawingClosed)
+            {
+                throw Closed(drawing, Result());
+            }
+
             sent += chunk.Length;
             if (response.Error is { } error)
             {
@@ -140,6 +151,37 @@ internal static class Autocad
         new Forwarder(progress, time);
 
     private static int Milliseconds(TimeSpan time) => (int)Math.Ceiling(time.TotalMilliseconds);
+
+    private static async Task<JsonElement> RunAsync(
+        McpServer server, string method, JsonElement parameters, ChosenDrawing? drawing, CancellationToken cancellationToken)
+    {
+        var plugin = server.Services!.GetRequiredService<PipeClient>();
+        var timeout = server.Services!.GetRequiredService<Settings>().Timeout;
+        var response = await plugin.SendAsync(method, parameters, drawing?.Id, Milliseconds(timeout), progress: null, cancellationToken);
+        Audit.Used(response);
+
+        // A cancelled call has no result.
+        cancellationToken.ThrowIfCancellationRequested();
+        return response.Error is { } error
+            ? throw (error.Code == ErrorCode.DrawingClosed && drawing is not null ? Closed(drawing, null) : new ToolException(error))
+            : response.Result ?? throw new InvalidOperationException("The plugin's answer has no result.");
+    }
+
+    private static ChosenDrawing DrawingOf(RequestContext<CallToolRequestParams> call) =>
+        call.Services!.GetRequiredService<Conversations>().DrawingOf(call)
+        ?? throw new ToolException(ToolErrors.NoDrawing, "This conversation has no drawing yet, so nothing was done.");
+
+    // The conversation keeps it, so that each call stops until the user chooses another one.
+    private static ToolException Closed(ChosenDrawing drawing, BatchResult? result) =>
+        new(
+            ToolErrors.NameOf(ErrorCode.DrawingClosed),
+            $"The drawing {drawing.Name}, which this conversation works in, was closed in AutoCAD"
+            + (result is null or { Ok: 0, Failed.Count: 0 }
+                ? ", so nothing was done."
+                : string.Create(
+                    CultureInfo.InvariantCulture,
+                    $". Of the {result.Total} items, {result.Ok} were done, {result.Failed.Count} failed, and {result.Skipped} were not done.")),
+            result is null ? null : JsonSerializer.SerializeToElement(Results.Summarize(result), ToolCatalogue.SerializerOptions));
 
     // The items of the request that timed out may have been done: it was cancelled between two slices.
     private static ToolException TimedOut(TimeSpan timeout, BatchResult result, int maybeDone) =>
