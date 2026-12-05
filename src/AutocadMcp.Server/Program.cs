@@ -16,5 +16,5 @@ catch (FormatException e)
 
 var log = new LogFile("server", settings.LogFolder, Environment.ProcessId, TimeProvider.System, UserParts.Current);
 
-await ServerHost.RunAsync(log, server => server.WithStdioServerTransport());
+await ServerHost.RunAsync(log, server => server.WithStdioServerTransport(), settings: settings);
 return 0;

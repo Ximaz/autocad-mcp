@@ -23,7 +23,9 @@ internal static class ServerHost
     /// Gives the name of the plugin's pipe. By default, the current user's AutoCAD, chosen with
     /// AUTOCAD_MCP_PID if several are running.
     /// </param>
-    public static async Task RunAsync(LogFile log, Action<IMcpServerBuilder> configure, Func<string>? findAutocad = null)
+    /// <param name="settings">From the environment variables (SRV-09). By default, their defaults.</param>
+    public static async Task RunAsync(
+        LogFile log, Action<IMcpServerBuilder> configure, Func<string>? findAutocad = null, Settings? settings = null)
     {
         var version = typeof(ServerHost).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
@@ -45,6 +47,7 @@ internal static class ServerHost
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = StopTimeLimit);
         builder.Services.AddSingleton(autocad);
+        builder.Services.AddSingleton(settings ?? new Settings());
 
         // Never below Information: at Trace, the SDK logs whole messages, with drawing content.
         // Only MCP messages go to stdout, so the console log goes to stderr. Clients can keep it in
