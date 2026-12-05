@@ -182,6 +182,10 @@ public sealed class LogFileTests : IDisposable
         public override TimeZoneInfo LocalTimeZone { get; } =
             TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(1), "test", "test");
 
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
         public override DateTimeOffset GetUtcNow() => UtcNow;
+
+        public override long GetTimestamp() => UtcNow.UtcTicks;
     }
 }

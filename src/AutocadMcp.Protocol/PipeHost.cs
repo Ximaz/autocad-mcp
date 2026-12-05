@@ -15,14 +15,18 @@ namespace AutocadMcp.Protocol;
 /// <param name="ack">The answer to each client's <see cref="Hello"/>.</param>
 /// <param name="handler">
 /// Runs on a background thread, several times at once. Its token is cancelled if the client
-/// cancels the request or leaves, or if the host stops. The host sets the response's ID.
+/// cancels the request or leaves, or if the host stops. The host sets the response's ID. Its
+/// progress sends at most one update every 500 ms, and always the last one, where done equals
+/// total: report it at the end.
 /// </param>
 /// <param name="log">Can be called by several threads at once, and must never throw.</param>
+/// <param name="time">Measures the time between two updates. Without it, the system's clock.</param>
 public sealed class PipeHost(
     string pipeName,
     HelloAck ack,
     Func<Request, CancellationToken, IProgress<Progress>, Task<Response>> handler,
-    Action<string> log) : IAsyncDisposable
+    Action<string> log,
+    TimeProvider? time = null) : IAsyncDisposable
 {
     /// <summary>How many clients can be connected at once. Others wait for one to leave.</summary>
     public const int MaxConnections = 4;
@@ -80,7 +84,7 @@ public sealed class PipeHost(
                         var connection = new MessageConnection(pipe);
                         await using (connection.ConfigureAwait(false))
                         {
-                            await new HostConnection(connection, handler, log).RunAsync(ack, stopping.Token)
+                            await new HostConnection(connection, handler, log, time ?? TimeProvider.System).RunAsync(ack, stopping.Token)
                                 .ConfigureAwait(false);
                         }
                     }
