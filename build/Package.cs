@@ -4,9 +4,10 @@
 // Makes the release files (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder> [version]
 // A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
-// The folder gets AutocadMcp.bundle.zip, THIRD-PARTY-NOTICES.txt, opencode.jsonc (PKG-03) and
-// SHA256SUMS. The server exe is only inside the bundle, where users run it from. The script checks what it makes, so a wrong bundle, or a dependency that AutoCAD
-// would load (TST-05), fails CI.
+// The folder gets autocad-mcp-installer.zip (PKG-02), THIRD-PARTY-NOTICES.txt and SHA256SUMS. The
+// zip has one folder, autocad-mcp-installer, with install.cmd and the bundle. The server exe and
+// the OpenCode template (PKG-03) are only in the bundle. The script checks what it makes, so a
+// wrong bundle, or a dependency that AutoCAD would load (TST-05), fails CI.
 // PublishAot=false: otherwise this script's own restore would need packages for the current
 // platform. It uses no package, so it needs no lock file.
 
@@ -24,12 +25,16 @@ using System.Xml.Linq;
 const string Server = "AutocadMcp.Server.exe";
 const string Notices = "THIRD-PARTY-NOTICES.txt";
 const string Bundle = "AutocadMcp.bundle";
+const string Installer = "autocad-mcp-installer";
 
-// The bundle's layout, from PKG-01 (#36), with the notices of the exe that it contains.
+// The bundle's layout, from PKG-01 (#36), with the notices of the exe that it contains. install.cmd
+// copies it whole, so it also has the uninstaller (PKG-02) and the OpenCode template (PKG-03).
 string[] layout =
 [
     "PackageContents.xml",
     Notices,
+    "uninstall.cmd",
+    "opencode.jsonc",
     "Contents/Windows/AutocadMcp.Plugin.dll",
     "Contents/Windows/AutocadMcp.Protocol.dll",
     "Contents/Server/AutocadMcp.Server.exe",
@@ -108,23 +113,32 @@ void Package()
     CheckReferences(Path.Combine(plugin, "AutocadMcp.Protocol.dll"), dotnet);
 
     File.WriteAllText(Path.Combine(output, Notices), NoticesText());
-    File.Copy("build/opencode.jsonc", Path.Combine(output, "opencode.jsonc"));
+
+    // cmd misreads some scripts with Unix line endings. .gitattributes gives them Windows ones.
+    foreach (var script in new[] { "build/install.cmd", "build/uninstall.cmd" })
+    {
+        Check(!Regex.IsMatch(File.ReadAllText(script), "(?<!\r)\n"), $"{script} must have Windows line endings (CRLF).");
+    }
 
     // Where each file of the bundle comes from. The check below compares the zip with the layout.
     var bundle = new Dictionary<string, string>
     {
         ["PackageContents.xml"] = Path.Combine(plugin, "PackageContents.xml"),
         [Notices] = Path.Combine(output, Notices),
+        ["uninstall.cmd"] = "build/uninstall.cmd",
+        ["opencode.jsonc"] = "build/opencode.jsonc",
         ["Contents/Windows/AutocadMcp.Plugin.dll"] = Path.Combine(plugin, "AutocadMcp.Plugin.dll"),
         ["Contents/Windows/AutocadMcp.Protocol.dll"] = Path.Combine(plugin, "AutocadMcp.Protocol.dll"),
         ["Contents/Server/AutocadMcp.Server.exe"] = Path.Combine(published, Server),
     };
-    var zipPath = Path.Combine(output, $"{Bundle}.zip");
+    // One folder at the root, so that extracting the zip never spreads files where it is.
+    var zipPath = Path.Combine(output, $"{Installer}.zip");
     using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
     {
+        zip.CreateEntryFromFile("build/install.cmd", $"{Installer}/install.cmd", CompressionLevel.Optimal);
         foreach (var (entry, file) in bundle)
         {
-            zip.CreateEntryFromFile(file, $"{Bundle}/{entry}", CompressionLevel.Optimal);
+            zip.CreateEntryFromFile(file, $"{Installer}/{Bundle}/{entry}", CompressionLevel.Optimal);
         }
     }
 
@@ -146,16 +160,19 @@ void CheckBundle(string zipPath, string version)
 {
     using var zip = ZipFile.OpenRead(zipPath);
     var entries = zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal).ToList();
-    var expected = layout.Select(entry => $"{Bundle}/{entry}").Order(StringComparer.Ordinal).ToList();
-    Check(entries.SequenceEqual(expected), $"The bundle has: {string.Join(", ", entries)}");
+    var expected = layout.Select(entry => $"{Installer}/{Bundle}/{entry}")
+        .Append($"{Installer}/install.cmd")
+        .Order(StringComparer.Ordinal)
+        .ToList();
+    Check(entries.SequenceEqual(expected), $"The installer zip has: {string.Join(", ", entries)}");
 
-    using var stream = zip.GetEntry($"{Bundle}/PackageContents.xml")!.Open();
+    using var stream = zip.GetEntry($"{Installer}/{Bundle}/PackageContents.xml")!.Open();
     var package = XDocument.Load(stream).Root!;
     var appVersion = package.Attribute("AppVersion")?.Value;
     Check(appVersion == version, $"PackageContents.xml has AppVersion {appVersion}, but the version is {version}.");
     foreach (var module in package.Descendants().Select(element => element.Attribute("ModuleName")?.Value).OfType<string>())
     {
-        Check(entries.Contains($"{Bundle}/{module.TrimStart('.', '/')}"), $"PackageContents.xml refers to {module}, which isn't in the bundle.");
+        Check(entries.Contains($"{Installer}/{Bundle}/{module.TrimStart('.', '/')}"), $"PackageContents.xml refers to {module}, which isn't in the bundle.");
     }
 }
 

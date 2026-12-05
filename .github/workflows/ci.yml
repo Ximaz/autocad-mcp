@@ -113,6 +113,11 @@ jobs:
         run: |
           Start-Service docker
           dotnet run build/OfflineRun.cs -- "$env:RUNNER_TEMP/release"
+      # PKG-02: the installer from the release files, run like a user would (the runner is an
+      # administrator): a refusal while AutoCAD runs, an install, an upgrade, then the uninstall.
+      - name: Install run
+        shell: pwsh
+        run: dotnet run build/InstallRun.cs -- "$env:RUNNER_TEMP/release"
       # overwrite: a re-run replaces them with its own.
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

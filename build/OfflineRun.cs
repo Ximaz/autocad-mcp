@@ -4,7 +4,7 @@
 // Layer 3 (TST-06): the server exe from the release's bundle runs in a bare Windows container
 // (Nano Server), with no network and no .NET installed. It must answer a short MCP exchange, then
 // stop when its input closes. On Windows with Docker, from the repository's root:
-//     dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.bundle.zip>
+//     dotnet run build/OfflineRun.cs -- <folder with autocad-mcp-installer.zip>
 // PublishAot=false and no lock file, like Package.cs.
 
 using System.Diagnostics;
@@ -16,7 +16,7 @@ const string Meta = """{"io.modelcontextprotocol/protocolVersion":"2026-07-28","
 
 if (args.Length != 1 || !File.Exists("AutocadMcp.slnx"))
 {
-    await Console.Error.WriteLineAsync("From the repository's root: dotnet run build/OfflineRun.cs -- <folder with AutocadMcp.bundle.zip>");
+    await Console.Error.WriteLineAsync("From the repository's root: dotnet run build/OfflineRun.cs -- <folder with autocad-mcp-installer.zip>");
     return 2;
 }
 
@@ -26,7 +26,7 @@ var release = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0]));
 var folder = Directory.CreateDirectory(release + "-offline-run").FullName;
 try
 {
-    ExtractServer(Path.Combine(release, "AutocadMcp.bundle.zip"), folder);
+    ExtractServer(Path.Combine(release, "autocad-mcp-installer.zip"), folder);
     await RunAsync(folder);
     return 0;
 }
@@ -59,12 +59,12 @@ finally
 }
 
 // The exe that users run: the one inside the bundle.
-static void ExtractServer(string bundle, string folder)
+static void ExtractServer(string installer, string folder)
 {
-    Check(File.Exists(bundle), $"There is no {bundle}.");
-    using var zip = ZipFile.OpenRead(bundle);
-    var entry = zip.GetEntry("AutocadMcp.bundle/Contents/Server/AutocadMcp.Server.exe");
-    Check(entry is not null, $"{bundle} has no Contents/Server/AutocadMcp.Server.exe.");
+    Check(File.Exists(installer), $"There is no {installer}.");
+    using var zip = ZipFile.OpenRead(installer);
+    var entry = zip.GetEntry("autocad-mcp-installer/AutocadMcp.bundle/Contents/Server/AutocadMcp.Server.exe");
+    Check(entry is not null, $"{installer} has no AutocadMcp.bundle/Contents/Server/AutocadMcp.Server.exe.");
     entry.ExtractToFile(Path.Combine(folder, "AutocadMcp.Server.exe"), overwrite: true);
 }
 
