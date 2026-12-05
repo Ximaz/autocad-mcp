@@ -72,7 +72,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Equal("2026-07-28", client.NegotiatedProtocolVersion);
         Assert.Equal("autocad-mcp", client.ServerInfo?.Name);
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(["get_drawing_info", "list_layers", "manage_layers", "use_drawing"], tools.Select(tool => tool.Name));
+        Assert.Equal(["get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"], tools.Select(tool => tool.Name));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -201,7 +201,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.True(discovered.GetProperty("capabilities").TryGetProperty("tools", out _));
         AssertIsOurServer(discovered.GetProperty("_meta").GetProperty("io.modelcontextprotocol/serverInfo"));
         Assert.Equal(
-            ["get_drawing_info", "list_layers", "manage_layers", "use_drawing"],
+            ["get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"],
             listed.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }
@@ -219,7 +219,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.Equal("2025-06-18", initialized.GetProperty("protocolVersion").GetString());
         AssertIsOurServer(initialized.GetProperty("serverInfo"));
         Assert.Equal(
-            ["get_drawing_info", "list_layers", "manage_layers", "use_drawing"],
+            ["get_drawing_info", "list_layers", "manage_layers", "query_entities", "use_drawing"],
             listed.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()));
         await CloseAsync(server, TestContext.Current.CancellationToken);
     }

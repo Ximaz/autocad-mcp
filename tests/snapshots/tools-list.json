@@ -515,6 +515,197 @@
       }
     },
     {
+      "name": "query_entities",
+      "title": "Query entities",
+      "description": "Finds the entities of this conversation's drawing that match every filter given, in one space: how many of each type and on each layer, and a page of them (handle, type, layer). Without filters, it gives everything in model space.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "description": "Only these types, by DXF name: LINE, LWPOLYLINE, CIRCLE, ARC, TEXT, MTEXT, INSERT...",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1
+          },
+          "layers": {
+            "description": "Only on these layers.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1
+          },
+          "block": {
+            "description": "Only inserts of this block, even a dynamic one.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 255
+          },
+          "window": {
+            "description": "Only in this rectangle, in the space's coordinates.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "minX": {
+                "type": "number"
+              },
+              "minY": {
+                "type": "number"
+              },
+              "maxX": {
+                "type": "number"
+              },
+              "maxY": {
+                "type": "number"
+              },
+              "crossing": {
+                "description": "False or missing: only the entities fully inside. True: also those that cross its edge, by their bounding box, so it can also give entities near a corner.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "minX",
+              "minY",
+              "maxX",
+              "maxY"
+            ],
+            "additionalProperties": false,
+            "default": null
+          },
+          "space": {
+            "description": "Model (the default), or a layout's name.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 255
+          },
+          "offset": {
+            "description": "The first entity to give, from 0.",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "limit": {
+            "description": "The most entities to give. A page may have fewer, to stay short.",
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "byType": {
+            "description": "How many of them have each type, the most first.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "byLayer": {
+            "description": "How many of them are on each layer, the most first.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "nextOffset": {
+            "description": "Where the next page starts. Absent on the last page.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "description": "AutoCAD's handle, which other tools use to find it.",
+                  "type": "string"
+                },
+                "type": {
+                  "description": "DXF name, like LINE or INSERT.",
+                  "type": "string"
+                },
+                "layer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "handle",
+                "type",
+                "layer"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "byType",
+          "byLayer",
+          "returned",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Query entities",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "use_drawing",
       "title": "Use a drawing",
       "description": "Chooses the drawing that this conversation works in: the other tools only use that one. Give drawing only if the user named a drawing that is open in AutoCAD, or asked for the one selected there. Without drawing, it changes nothing. Gives this conversation's drawing and the open drawings.",

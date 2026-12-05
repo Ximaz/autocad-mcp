@@ -87,11 +87,19 @@ internal static class Results
     /// <param name="offset">The first row's position in the whole list, from 0.</param>
     /// <param name="total">How many rows the whole list has.</param>
     public static Page<TRow> Page<TRow>(IReadOnlyList<TRow> rows, int offset, int total) =>
+        Page(rows, offset, total, page => page);
+
+    /// <summary>Like the other Page, for a result with more than the page: the rows fit in what is left.</summary>
+    /// <param name="rows">Like in the other Page.</param>
+    /// <param name="offset">Like in the other Page.</param>
+    /// <param name="total">Like in the other Page.</param>
+    /// <param name="wrap">Makes the result from the page.</param>
+    public static TResult Page<TRow, TResult>(IReadOnlyList<TRow> rows, int offset, int total, Func<Page<TRow>, TResult> wrap) =>
         Fit(Math.Min(MaxRows, rows.Count), Math.Min(1, rows.Count), count =>
         {
             // At least one row, even if it is too long: the next page must start further on.
             var next = offset + count;
-            return new Page<TRow>
+            return wrap(new Page<TRow>
             {
                 Total = total,
                 Returned = count,
@@ -100,7 +108,7 @@ internal static class Results
                     ? Invariant($"Rows {offset + 1} to {next} of {total}. To see more, call again with offset {next}.")
                     : null,
                 Rows = [.. rows.Take(count)],
-            };
+            });
         });
 
     /// <summary>
