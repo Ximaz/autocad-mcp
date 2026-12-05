@@ -134,6 +134,13 @@
           },
           "protocolVersion": {
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AutocadMcp.Protocol;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -30,20 +31,40 @@ internal static class ToolCatalogue
             TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
         },
 
-        // The model reads the results as JSON text. By default, accented letters and "+" would be
-        // written as \u00E9 and \u002B. Only what JSON requires is escaped: the text is never put in HTML.
-        SerializerOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
-        {
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        },
+        SerializerOptions = ResultOptions(),
     };
 
     /// <summary>All the tools.</summary>
     public static IEnumerable<McpServerTool> Tools => [Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo))];
 
+    /// <summary>How the results are written as JSON.</summary>
+    public static JsonSerializerOptions SerializerOptions => Options.SerializerOptions!;
+
+    private static JsonSerializerOptions ResultOptions()
+    {
+        // The model reads the results as JSON text. By default, accented letters and "+" would be
+        // written as \u00E9 and \u002B. Only what JSON requires is escaped: the text is never put in HTML.
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+
+        // Before the SDK's converter for every enum, which would write NotFound, not not_found.
+        options.Converters.Insert(0, new ErrorCodeConverter());
+        return options;
+    }
+
     /// <summary>A tool made from a method of the type, on the target if it isn't static.</summary>
-    public static McpServerTool Tool(Type type, string method, object? target = null) =>
-        McpServerTool.Create(type.GetMethod(method)!, target, Options);
+    public static McpServerTool Tool(Type type, string method, object? target = null)
+    {
+        var tool = McpServerTool.Create(type.GetMethod(method)!, target, Options);
+        if (tool.ProtocolTool.OutputSchema is { } schema)
+        {
+            tool.ProtocolTool.OutputSchema = Results.WithWarnings(schema);
+        }
+
+        return tool;
+    }
 
     /// <summary>Sorts the tools by name, and lets clients cache the list.</summary>
     public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> List(
