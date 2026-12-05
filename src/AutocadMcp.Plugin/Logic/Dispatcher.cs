@@ -66,11 +66,28 @@ internal sealed class Dispatcher<TDrawing>(
     public void Add<TParams>(
         string method, bool changesDrawing, JsonTypeInfo<TParams> paramsType, Handler<TParams, TDrawing> handler)
         where TParams : class =>
+        Add(method, changesDrawing, paramsType, parameters => context => handler(parameters, context));
+
+    /// <summary>
+    /// Like the other Add, for requests that keep their own state between steps, like batches
+    /// (PLG-04).
+    /// </summary>
+    /// <param name="method">The name that requests use.</param>
+    /// <param name="changesDrawing">If true, the drawing is locked during each step.</param>
+    /// <param name="paramsType">Like in the other Add.</param>
+    /// <param name="start">
+    /// Called once per request, with its params, when they are read: not on the main thread, so
+    /// it must not use AutoCAD. Returns what runs each step of that request, like a
+    /// <see cref="Handler{TParams, TDrawing}"/>.
+    /// </param>
+    public void Add<TParams>(
+        string method,
+        bool changesDrawing,
+        JsonTypeInfo<TParams> paramsType,
+        Func<TParams, Func<HandlerContext<TDrawing>, Response?>> start)
+        where TParams : class =>
         entries.Add(method, new Entry(changesDrawing, json =>
-        {
-            var parameters = json.Deserialize(paramsType) ?? throw new JsonException("params must not be null.");
-            return context => handler(parameters, context);
-        }));
+            start(json.Deserialize(paramsType) ?? throw new JsonException("params must not be null."))));
 
     /// <summary>
     /// Call it on the main thread just before AutoCAD closes a drawing, while it can still be
