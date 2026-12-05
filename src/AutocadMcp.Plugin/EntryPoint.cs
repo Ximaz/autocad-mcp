@@ -102,6 +102,7 @@ public sealed class EntryPoint : IExtensionApplication
             changesDrawing: false,
             ProtocolJsonContext.Default.NoParams,
             GetDrawingInfo.Create(autocadVersion, locale, pluginVersion));
+        handlers.Add(LayerList.Method, changesDrawing: false, ProtocolJsonContext.Default.LayerListParams, ListLayers.Create());
 
         queue = requests;
         dispatcher = handlers;

@@ -173,6 +173,139 @@
       }
     },
     {
+      "name": "list_layers",
+      "title": "List layers",
+      "description": "Lists the layers of this conversation's drawing, a page at a time: name, on, frozen, locked, color, linetype, lineweight, plottable, and which one is current.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "description": "The first layer to give, from 0.",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "limit": {
+            "description": "The most layers to give. A page may have fewer, to stay short.",
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 50
+          },
+          "withCounts": {
+            "description": "Also count the entities on each layer. Slower: it reads the whole drawing.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "nextOffset": {
+            "description": "Where the next page starts. Absent on the last page.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "boolean"
+                },
+                "frozen": {
+                  "type": "boolean"
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "color": {
+                  "description": "red, yellow, green, cyan, blue, magenta or white for colors 1 to 7, the color number for 8 to 255, or \"r,g,b\" for a true color.",
+                  "type": "string"
+                },
+                "linetype": {
+                  "type": "string"
+                },
+                "lineweight": {
+                  "description": "In millimeters. Missing if it is Default (LWDEFAULT).",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "plottable": {
+                  "type": "boolean"
+                },
+                "current": {
+                  "description": "True for the current layer, where new entities go.",
+                  "type": "boolean"
+                },
+                "entities": {
+                  "description": "How many entities of model space and the layouts are on it. Only with withCounts.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "on",
+                "frozen",
+                "locked",
+                "color",
+                "linetype",
+                "plottable",
+                "current"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "returned",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List layers",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "use_drawing",
       "title": "Use a drawing",
       "description": "Chooses the drawing that this conversation works in: the other tools only use that one. Give drawing only if the user named a drawing that is open in AutoCAD, or asked for the one selected there. Without drawing, it changes nothing. Gives this conversation's drawing and the open drawings.",
