@@ -22,5 +22,6 @@ namespace AutocadMcp.Protocol;
 [JsonSerializable(typeof(EntityDetailsQuery))]
 [JsonSerializable(typeof(EntityDetailsList))]
 [JsonSerializable(typeof(EntityCreation))]
+[JsonSerializable(typeof(EntityChanges))]
 [JsonSerializable(typeof(BatchResult))]
 public sealed partial class ProtocolJsonContext : JsonSerializerContext;

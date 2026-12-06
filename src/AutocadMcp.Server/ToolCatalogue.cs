@@ -42,6 +42,7 @@ internal static class ToolCatalogue
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
         Tool(typeof(EntityTools), nameof(EntityTools.CreateEntities)),
         Tool(typeof(EntityTools), nameof(EntityTools.GetEntities)),
+        Tool(typeof(EntityTools), nameof(EntityTools.ModifyEntities)),
         Tool(typeof(EntityTools), nameof(EntityTools.QueryEntities)),
         Tool(typeof(LayerTools), nameof(LayerTools.ListLayers)),
         Tool(typeof(LayerTools), nameof(LayerTools.ManageLayers)),

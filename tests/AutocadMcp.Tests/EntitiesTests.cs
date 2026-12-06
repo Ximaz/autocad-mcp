@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests;
 
-// TOOL-04 to TOOL-06. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
+// TOOL-04 to TOOL-07. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
 public class EntitiesTests
 {
     private static readonly EntityWindow Inside = new() { MinX = 0, MinY = 0, MaxX = 10, MaxY = 5 };
@@ -235,4 +235,74 @@ public class EntitiesTests
         Assert.Equal(
             """C:\\Temp \{1\}\P2\P3\P4""",
             EntityFormat.MTextContents("""C:\Temp {1}""" + "\r\n2\n3\r4"));
+
+    [Theory]
+    [InlineData("""{"handle":"2CE","layer":"Murs"}""", null)]
+    [InlineData("""{"handle":"2ce","color":"red","linetype":"ByLayer","lineweight":"0.25"}""", null)]
+    [InlineData("""{"handle":"2CE","move":[1,2]}""", null)]
+    [InlineData("""{"handle":"2CE","rotate":{"center":[0,0,0],"angle":-90},"content":"A"}""", null)]
+    [InlineData("""{"handle":"2CE","scale":{"center":[0,0],"factor":0.5},"attributes":[{"tag":"N","value":""}]}""", null)]
+    [InlineData("""{"handle":"2CE"}""", "Nothing to change: give layer, color, linetype, lineweight, move, rotate, scale, content or attributes.")]
+    [InlineData("""{"handle":"2CX","layer":"0"}""", "\"2CX\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.")]
+    [InlineData("""{"handle":"","layer":"0"}""", "\"\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.")]
+    [InlineData("""{"handle":"2CE","move":[1,2],"scale":{"center":[0,0],"factor":2}}""", "Give move, rotate and scale in separate items: they are done in the items' order.")]
+    [InlineData("""{"handle":"2CE","move":[1]}""", "move must be [x, y] or [x, y, z].")]
+    [InlineData("""{"handle":"2CE","rotate":{"center":[0],"angle":90}}""", "rotate.center must be [x, y] or [x, y, z].")]
+    [InlineData("""{"handle":"2CE","scale":{"center":[0,0,0,0],"factor":2}}""", "scale.center must be [x, y] or [x, y, z].")]
+    [InlineData("""{"handle":"2CE","scale":{"center":[0,0],"factor":0}}""", "scale.factor must be more than 0.")]
+    [InlineData("""{"handle":"2CE","scale":{"center":[0,0],"factor":-1}}""", "scale.factor must be more than 0.")]
+    [InlineData("""{"handle":"2CE","content":" "}""", "content can't be empty.")]
+    public void An_item_to_change_has_a_handle_and_valid_changes_with_one_transform_at_most(string json, string? expected) =>
+        Assert.Equal(expected, JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.EntityChange)!.Problem());
+
+    [Theory]
+    [InlineData("""{"layer":"0"}""", "handle")]
+    [InlineData("""{"handle":"2CE","width":1}""", "width")]
+    [InlineData("""{"handle":"2CE","rotate":{"center":[0,0]}}""", "angle")]
+    [InlineData("""{"handle":"2CE","rotate":{"center":[0,0],"angle":90,"axis":[0,0,1]}}""", "axis")]
+    [InlineData("""{"handle":"2CE","lineweight":0.25}""", "$.lineweight")]
+    public void The_plugin_refuses_changes_with_an_unknown_or_missing_field(string json, string expected)
+    {
+        var error = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.EntityChange));
+
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_modification_request_reads_back_what_it_writes()
+    {
+        const string Json = """{"items":[{"handle":"2CE","lineweight":"ByLayer","rotate":{"center":[1,2],"angle":45.5}},{"handle":"2CF","scale":{"center":[0,0],"factor":2},"attributes":[{"tag":"N","value":"1"}]}]}""";
+
+        var changes = JsonSerializer.Deserialize(Json, ProtocolJsonContext.Default.EntityChanges)!;
+
+        Assert.Equal(45.5, changes.Items[0].Rotate!.Angle);
+        Assert.Equal(Json, JsonSerializer.Serialize(changes, ProtocolJsonContext.Default.EntityChanges));
+    }
+
+    [Theory]
+    [InlineData("ByLayer", -1)]
+    [InlineData(" byblock ", -2)]
+    [InlineData("DEFAULT", -3)]
+    [InlineData("0", 0)]
+    [InlineData("0.25", 25)]
+    [InlineData(" 2.11 ", 211)]
+    [InlineData("2.5e-1", 25)]
+    public void An_entitys_lineweight_is_its_name_or_millimeters_like_get_entities_gives_it(string text, int expected) =>
+        Assert.Equal(expected, EntityFormat.LineweightCode(text));
+
+    [Theory]
+    [InlineData("0.26")]
+    [InlineData("-0.25")]
+    [InlineData("0,25")]
+    [InlineData("3")]
+    [InlineData("By Layer")]
+    [InlineData("NaN")]
+    [InlineData("")]
+    public void Other_texts_arent_lineweights(string text) => Assert.Null(EntityFormat.LineweightCode(text));
+
+    [Fact]
+    public void A_wrong_lineweight_lists_the_right_ones_in_millimeters_with_a_dot() =>
+        Assert.Equal(
+            "lineweight must be ByLayer, ByBlock, Default, or one of 0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1, 1.06, 1.2, 1.4, 1.58, 2, 2.11 (got \"0,25\").",
+            EntityFormat.WrongLineweight("0,25"));
 }
