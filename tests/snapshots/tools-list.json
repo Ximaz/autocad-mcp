@@ -1032,6 +1032,153 @@
       }
     },
     {
+      "name": "list_blocks",
+      "title": "List blocks",
+      "description": "Lists the blocks of this conversation's drawing, a page at a time: name, entity count, base point, and the attributes that create_entities can set, with their prompt and default value.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "description": "The first block to give, from 0.",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "limit": {
+            "description": "The most blocks to give. A page may have fewer, to stay short.",
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 50
+          },
+          "includeAnonymous": {
+            "description": "Also the anonymous blocks, whose name starts with *, like the copies of dynamic blocks.",
+            "type": "boolean",
+            "default": false
+          },
+          "withReferenceCounts": {
+            "description": "Also count the inserts of each block. Slower: it reads the whole drawing.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "nextOffset": {
+            "description": "Where the next page starts. Absent on the last page.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "entities": {
+                  "description": "How many entities it has.",
+                  "type": "integer"
+                },
+                "basePoint": {
+                  "description": "[x, y, z]: the block's point that an insert puts at its position.",
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "attributes": {
+                  "description": "The attributes that create_entities can set, in their order. Missing if it has none.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string"
+                      },
+                      "prompt": {
+                        "description": "What AutoCAD asks for it. Missing if empty.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "default": {
+                        "description": "Its value in a new insert, cut to 1,000 characters. Missing if empty.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tag"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "references": {
+                  "description": "How many inserts of it model space and the layouts have, dynamic ones included. Only with withReferenceCounts.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "entities",
+                "basePoint"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "returned",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List blocks",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "list_layers",
       "title": "List layers",
       "description": "Lists the layers of this conversation's drawing, a page at a time: name, on, frozen, locked, color, linetype, lineweight, plottable, and which one is current.",

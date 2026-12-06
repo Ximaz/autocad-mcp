@@ -54,7 +54,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
-        Assert.Equal(["create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_blocks", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -94,7 +94,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
         var answers = await ServerExchange.ExchangeAsync(folder, AddSampleTools, [Discover, List], TestContext.Current.CancellationToken);
 
         Assert.Empty(Problems(answers[0], answers[1]));
-        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_blocks", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -111,7 +111,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal(JsonValueKind.False, answers[0]["capabilities"]?["tools"]?["listChanged"]?.GetValueKind());
-        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "list_blocks", "list_layers", "manage_layers", "modify_entities", "query_entities", "use_drawing"], Names(answers[1]));
         Assert.Null(answers[1]["ttlMs"]);
         Assert.Null(answers[1]["cacheScope"]);
     }
@@ -276,7 +276,8 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         // Estimated as characters / 4, of what a client sends the model for a direct call: OpenCode
         // sends each name, description and inputSchema, not the title, outputSchema or annotations.
-        // Measured with gpt-oss:20b (LLM-01, #77), 6 tools: about 2 characters per token.
+        // Measured with gpt-oss:20b (LLM-01, #77), 6 tools: 788 tokens for about 1,430 estimated, so about 7
+        // characters per token. The estimate is about twice what that model reads.
         var sent = tools.Sum(tool => tool!["name"]?.GetValue<string>().Length + tool["description"]?.GetValue<string>().Length
             + tool["inputSchema"]?.ToJsonString().Length ?? 0);
         var tokens = (sent + instructions.Length) / 4;
