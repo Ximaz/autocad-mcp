@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-// TOOL-04 and TOOL-05, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
+// TOOL-04 to TOOL-06, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
 public sealed class EntityToolsTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
@@ -213,6 +213,87 @@ public sealed class EntityToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == EntityDetailsQuery.Method);
     }
 
+    // 1,500 items: two requests of the batch runner (SRV-05).
+    [Fact(Timeout = LimitMs)]
+    public async Task create_entities_sends_the_items_in_chunks_to_the_conversations_drawing_and_sums_up()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "create_entities", $$"""{"items":[{{Lines(1500, missingAt: 1200)}}],"space":"Plan 1","createMissingLayers":true}"""), token);
+
+        var requests = received.Where(request => request.Method == EntityCreation.Method).ToList();
+        Assert.Equal([1000, 500], requests.Select(request => request.Params.GetProperty("items").GetArrayLength()));
+        Assert.All(requests, request => Assert.Equal("d1", request.DrawingId));
+        Assert.All(requests, request => Assert.Equal("Plan 1", request.Params.GetProperty("space").GetString()));
+        Assert.All(requests, request => Assert.True(request.Params.GetProperty("createMissingLayers").GetBoolean()));
+        Assert.Equal(
+            """{"type":"LINE","start":[0,1],"end":[10,1]}""",
+            requests[0].Params.GetProperty("items")[1].GetRawText());
+        var summary = answer!["structuredContent"]!;
+        Assert.Equal((1500, 1499, 1, 0), (Int(summary, "total"), Int(summary, "ok"), Int(summary, "failed"), Int(summary, "skipped")));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""[{"index":1200,"code":"not_found","message":"No layer is named Missing."}]"""),
+            summary["failedItems"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"index":1,"handle":"3E9"}"""), summary["created"]![1]));
+        Assert.Contains("find the others with query_entities", summary["note"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"type":"CIRCLE","center":[0,0],"radius":-1}""", "items[1]: radius must be more than 0.")]
+    [InlineData("""{"type":"TEXT","content":"","position":[0,0]}""", "items[1]: content can't be empty.")]
+    [InlineData("""{"type":"LINE","start":[0,0]}""", "items[1]: LINE needs start, end.")]
+    [InlineData("""{"type":"LINE","start":[0,0],"end":[1,1],"radius":1}""", "items[1]: LINE has no radius.")]
+    public async Task An_invalid_item_refuses_the_whole_call_before_reaching_AutoCAD(string item, string expected)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "create_entities", $$"""{"items":[{{Lines(1)}},{{item}}]}"""), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.StartsWith(expected, answer["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method == EntityCreation.Method);
+    }
+
+    // The wrong item is in the second chunk: the first one isn't created either.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_wrong_item_after_the_first_chunk_is_named_by_its_position_in_the_call()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "create_entities", $$"""{"items":[{{Lines(1001)}},{"type":"LINE","start":[0]}]}"""), token);
+
+        Assert.StartsWith("items[1001]: LINE needs start, end.", answer!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method == EntityCreation.Method);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"items":[]}""")]
+    [InlineData("""{"items":[{"type":"SPLINE"}]}""")]
+    [InlineData("""{"items":[{"type":"line","start":[0,0],"end":[1,1]}]}""")]
+    [InlineData("""{"items":[{"start":[0,0],"end":[1,1]}]}""")]
+    [InlineData("""{"items":[{"type":"LINE","start":[0,0],"end":[1,1],"width":1}]}""")]
+    [InlineData("""{"items":[{"type":"LINE","start":[0,0],"end":[1,1]}],"layer":"0"}""")]
+    public async Task create_entities_refuses_arguments_that_dont_fit_the_schema_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "create_entities", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method == EntityCreation.Method);
+    }
+
+    // Lines from [0, i] to [10, i]. The one at missingAt is on the layer Missing.
+    private static string Lines(int count, int missingAt = -1) => string.Join(
+        ",",
+        Enumerable.Range(0, count).Select(i => i == missingAt
+            ? $$"""{"type":"LINE","layer":"Missing","start":[0,{{i}}],"end":[10,{{i}}]}"""
+            : $$"""{"type":"LINE","start":[0,{{i}}],"end":[10,{{i}}]}"""));
+
     private static string LayerName(int i) => $"Layer {i:D2} of the ground floor";
 
     private static int Int(JsonNode node, string name) => node[name]!.GetValue<int>();
@@ -230,9 +311,29 @@ public sealed class EntityToolsTests : IAsyncDisposable
     // Like the real plugin, with one drawing, d1, and 600 entities: 500 lines, 70 inserts and
     // 30 circles, on 30 layers, from 1 entity on the first to 30 on the last. The rows are lines on
     // the first layer, whose handle is their position plus 10, in hexadecimal. get_entities gives
-    // the same line for every handle, except DEAD, which isn't in the drawing.
+    // the same line for every handle, except DEAD, which isn't in the drawing. create_entities
+    // creates every item, except those on the layer Missing, with the handle 1000 + its index.
     private static Response Answer(Request request)
     {
+        if (request.Method == EntityCreation.Method)
+        {
+            var items = request.Params.Deserialize(ProtocolJsonContext.Default.EntityCreation)!.Items;
+            List<ItemError> failed =
+            [
+                .. items.Index()
+                    .Where(item => item.Item.Layer == "Missing")
+                    .Select(item => new ItemError { Index = item.Index, Code = ErrorCode.NotFound, Message = "No layer is named Missing." }),
+            ];
+            List<CreatedObject> created =
+            [
+                .. items.Index()
+                    .Where(item => item.Item.Layer != "Missing")
+                    .Select(item => new CreatedObject { Index = item.Index, Handle = (item.Index + 1000).ToString("X", System.Globalization.CultureInfo.InvariantCulture) }),
+            ];
+            var result = new BatchResult { Total = items.Count, Ok = created.Count, Skipped = 0, Failed = failed, Created = created };
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(result, ProtocolJsonContext.Default.BatchResult) };
+        }
+
         if (request.Method == EntityDetailsQuery.Method)
         {
             var asked = request.Params.Deserialize(ProtocolJsonContext.Default.EntityDetailsQuery)!;
