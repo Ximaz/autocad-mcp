@@ -41,7 +41,7 @@ internal sealed record Settings
     /// <summary>AUTOCAD_MCP_READONLY: only the tools that read (SEC-02).</summary>
     public bool ReadOnly { get; init; }
 
-    /// <summary>AUTOCAD_MCP_ALLOWED_DIRS: if any, the file tools only use paths inside them (SEC-03).</summary>
+    /// <summary>AUTOCAD_MCP_ALLOWED_DIRS: if any, the file tools only use paths inside them (SEC-03). In normal form.</summary>
     public IReadOnlyList<string> AllowedFolders { get; init; } = [];
 
     /// <exception cref="FormatException">A variable is invalid. The message names it.</exception>
@@ -113,14 +113,12 @@ internal sealed record Settings
 
         if (Text("AUTOCAD_MCP_ALLOWED_DIRS") is { } allowed)
         {
-            // A ";" at the end is easy to leave.
-            var folders = allowed.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            settings = settings with
-            {
-                AllowedFolders = folders.Length > 0 && folders.All(Path.IsPathFullyQualified)
-                    ? folders
-                    : throw Invalid("AUTOCAD_MCP_ALLOWED_DIRS", allowed, "full folder paths separated by \";\""),
-            };
+            // A ";" at the end is easy to leave. The same format rules as the paths that tools take.
+            var invalid = Invalid("AUTOCAD_MCP_ALLOWED_DIRS", allowed, "full folder paths separated by \";\"");
+            var folders = allowed.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Select(folder => FilePaths.TryNormalize(folder, [], out var normal, out _) ? normal : throw invalid)
+                .ToList();
+            settings = settings with { AllowedFolders = folders.Count > 0 ? folders : throw invalid };
         }
 
         return settings;

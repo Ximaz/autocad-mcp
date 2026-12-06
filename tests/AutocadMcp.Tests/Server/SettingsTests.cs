@@ -38,7 +38,7 @@ public class SettingsTests
             ["AUTOCAD_MCP_AUDIT_DIR"] = Temp + "audit",
             ["AUTOCAD_MCP_AUDIT_DAYS"] = "365",
             ["AUTOCAD_MCP_READONLY"] = "1",
-            ["AUTOCAD_MCP_ALLOWED_DIRS"] = $"{Temp}Plans;{Temp}Modèles;",
+            ["AUTOCAD_MCP_ALLOWED_DIRS"] = @"c:\Plans\;\\server\share\Modèles\Old\..;",
         };
 
         var settings = Settings.Read(variables.GetValueOrDefault);
@@ -50,7 +50,7 @@ public class SettingsTests
         Assert.Equal(Temp + "audit", settings.AuditFolder);
         Assert.Equal(365, settings.AuditDays);
         Assert.True(settings.ReadOnly);
-        Assert.Equal([Temp + "Plans", Temp + "Modèles"], settings.AllowedFolders);
+        Assert.Equal([@"C:\Plans", @"\\server\share\Modèles"], settings.AllowedFolders);
     }
 
     [Theory]
@@ -83,6 +83,8 @@ public class SettingsTests
     [InlineData("AUTOCAD_MCP_READONLY", "2", "1 (on) or 0 (off)")]
     [InlineData("AUTOCAD_MCP_ALLOWED_DIRS", "Plans", "full folder paths separated by \";\"")]
     [InlineData("AUTOCAD_MCP_ALLOWED_DIRS", ";", "full folder paths separated by \";\"")]
+    [InlineData("AUTOCAD_MCP_ALLOWED_DIRS", @"\\?\C:\Plans", "full folder paths separated by \";\"")]
+    [InlineData("AUTOCAD_MCP_ALLOWED_DIRS", @"C:\Plans\..\..", "full folder paths separated by \";\"")]
     public void An_invalid_value_is_refused_with_its_variables_name(string name, string value, string expected)
     {
         var error = Assert.Throws<FormatException>(() => Settings.Read(variable => variable == name ? value : null));
@@ -93,7 +95,7 @@ public class SettingsTests
     [Fact]
     public void Every_folder_in_the_list_must_be_full()
     {
-        var value = $"{Temp}Plans;Modèles";
+        var value = @"C:\Plans;Modèles";
 
         var error = Assert.Throws<FormatException>(
             () => Settings.Read(variable => variable == "AUTOCAD_MCP_ALLOWED_DIRS" ? value : null));
