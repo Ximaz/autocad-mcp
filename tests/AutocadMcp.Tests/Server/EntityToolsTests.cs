@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-// TOOL-04 to TOOL-07, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
+// TOOL-04 to TOOL-08, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
 public sealed class EntityToolsTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
@@ -344,6 +344,103 @@ public sealed class EntityToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == EntityChanges.Method);
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task delete_entities_sends_the_handles_in_chunks_to_the_conversations_drawing_and_sums_up()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+        var handles = string.Join(",", Enumerable.Range(0, 1500).Select(i => $"\"{(i == 1200 ? "DEAD" : Hex(i + 10))}\""));
+
+        var answer = await server.SendAsync(Call(3, "delete_entities", $$"""{"handles":[{{handles}}]}"""), token);
+
+        var requests = received.Where(request => request.Method == EntityDeletion.Method).ToList();
+        Assert.Equal([1000, 500], requests.Select(request => request.Params.GetProperty("handles").GetArrayLength()));
+        Assert.All(requests, request => Assert.Equal("d1", request.DrawingId));
+        Assert.DoesNotContain(received, request => request.Method == EntityMatch.Method);
+        var summary = answer!["structuredContent"]!;
+        Assert.Equal((1500, 1499, 1, 0), (Int(summary, "total"), Int(summary, "ok"), Int(summary, "failed"), Int(summary, "skipped")));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""[{"index":1200,"code":"not_found","message":"No entity has the handle DEAD, or it was erased."}]"""),
+            summary["failedItems"]));
+    }
+
+    // The fake plugin's filters match its 600 entities.
+    [Fact(Timeout = LimitMs)]
+    public async Task With_filters_delete_entities_deletes_what_they_match_if_it_is_the_expected_count()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var summary = await ResultAsync(
+            server,
+            "delete_entities",
+            """{"types":["LINE"],"layers":["TEMP"],"block":"Porte","window":{"minX":0,"minY":0,"maxX":10,"maxY":5},"space":"Plan 1","expectedCount":600}""",
+            token);
+
+        var match = Assert.Single(received, request => request.Method == EntityMatch.Method);
+        Assert.Equal("d1", match.DrawingId);
+        Assert.Equal(
+            """{"types":["LINE"],"layers":["TEMP"],"block":"Porte","window":{"minX":0,"minY":0,"maxX":10,"maxY":5,"crossing":false},"space":"Plan 1","expectedCount":600}""",
+            match.Params.GetRawText());
+        var deletion = Assert.Single(received, request => request.Method == EntityDeletion.Method);
+        Assert.Equal(
+            Enumerable.Range(10, 600).Select(Hex),
+            deletion.Params.GetProperty("handles").EnumerateArray().Select(handle => handle.GetString()));
+        Assert.Equal((600, 600, 0), (Int(summary, "total"), Int(summary, "ok"), Int(summary, "failed")));
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_wrong_count_deletes_nothing_and_never_gives_the_real_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "delete_entities", """{"layers":["TEMP"],"expectedCount":12}"""), token);
+
+        Assert.Equal("invalid_arguments", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.StartsWith("The filters don't match exactly 12 entities, so nothing was deleted.", answer["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Null(answer["structuredContent"]);
+        Assert.DoesNotContain("600", answer.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method == EntityDeletion.Method);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{}""", "Give handles, or filters with expectedCount: how many entities query_entities found with them.")]
+    [InlineData("""{"layers":["TEMP"]}""", "Give handles, or filters with expectedCount: how many")]
+    [InlineData("""{"handles":["2CE"],"expectedCount":1}""", "Give handles, or filters with expectedCount, not both.")]
+    [InlineData("""{"handles":["2CE"],"space":"Plan 1"}""", "Give handles, or filters with expectedCount, not both.")]
+    [InlineData("""{"handles":["2CE","XYZ"]}""", "handles[1]: \"XYZ\" isn't a handle.")]
+    public async Task delete_entities_needs_handles_or_filters_with_a_count_and_refuses_the_rest_before_reaching_AutoCAD(string arguments, string expected)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "delete_entities", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.StartsWith(expected, answer["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method is EntityMatch.Method or EntityDeletion.Method);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"handles":[]}""")]
+    [InlineData("""{"types":[],"expectedCount":1}""")]
+    [InlineData("""{"expectedCount":0}""")]
+    [InlineData("""{"expectedCount":100001}""")]
+    [InlineData("""{"handles":["2CE"],"limit":1}""")]
+    public async Task delete_entities_refuses_arguments_that_dont_fit_the_schema_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "delete_entities", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method is EntityMatch.Method or EntityDeletion.Method);
+    }
+
+    private static string Hex(int value) => value.ToString("X", System.Globalization.CultureInfo.InvariantCulture);
+
     // Lines from [0, i] to [10, i]. The one at missingAt is on the layer Missing.
     private static string Lines(int count, int missingAt = -1) => string.Join(
         ",",
@@ -370,9 +467,36 @@ public sealed class EntityToolsTests : IAsyncDisposable
     // the first layer, whose handle is their position plus 10, in hexadecimal. get_entities gives
     // the same line for every handle, except DEAD, which isn't in the drawing. create_entities
     // creates every item, except those on the layer Missing, with the handle 1000 + its index.
-    // modify_entities changes every entity, except DEAD.
+    // modify_entities changes every entity, except DEAD, and delete_entities deletes them. The
+    // filters of match_entities match the 600 entities.
     private static Response Answer(Request request)
     {
+        if (request.Method == EntityMatch.Method)
+        {
+            var match = request.Params.Deserialize(ProtocolJsonContext.Default.EntityMatch)!;
+            return match.ExpectedCount != Total
+                ? Response.Failure(request.Id, ErrorCode.InvalidArguments, EntityMatch.Mismatch(match.ExpectedCount))
+                : new Response
+                {
+                    Id = request.Id,
+                    Result = JsonSerializer.SerializeToElement(
+                        new EntityHandles { Handles = [.. Enumerable.Range(10, Total).Select(Hex)] }, ProtocolJsonContext.Default.EntityHandles),
+                };
+        }
+
+        if (request.Method == EntityDeletion.Method)
+        {
+            var handles = request.Params.Deserialize(ProtocolJsonContext.Default.EntityDeletion)!.Handles;
+            List<ItemError> failed =
+            [
+                .. handles.Index()
+                    .Where(item => item.Item == "DEAD")
+                    .Select(item => new ItemError { Index = item.Index, Code = ErrorCode.NotFound, Message = "No entity has the handle DEAD, or it was erased." }),
+            ];
+            var result = new BatchResult { Total = handles.Count, Ok = handles.Count - failed.Count, Skipped = 0, Failed = failed, Created = [] };
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(result, ProtocolJsonContext.Default.BatchResult) };
+        }
+
         if (request.Method == EntityChanges.Method)
         {
             var changes = request.Params.Deserialize(ProtocolJsonContext.Default.EntityChanges)!.Items;

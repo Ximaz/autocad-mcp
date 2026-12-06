@@ -6,17 +6,11 @@ using System.Text.Json.Serialization;
 namespace AutocadMcp.Protocol;
 
 /// <summary>
-/// The params of query_entities (TOOL-04): the filters, combined with AND, and one page of the
-/// matching entities, in the space's order.
+/// The filters of query_entities and delete_entities, combined with AND, in one space. Without
+/// filters, every entity of model space matches.
 /// </summary>
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record EntityQuery : IJsonOnDeserialized
+public abstract record EntityFilter : IJsonOnDeserialized
 {
-    public const string Method = "query_entities";
-
-    /// <summary>The most entities in a page: the server's page size (SRV-06).</summary>
-    public const int MaxLimit = 50;
-
     /// <summary>DXF names, ignoring case.</summary>
     public IReadOnlyList<string>? Types { get; init; }
 
@@ -30,10 +24,35 @@ public sealed record EntityQuery : IJsonOnDeserialized
     /// <summary>Model, or a layout's name. Model if missing.</summary>
     public string? Space { get; init; }
 
+    void IJsonOnDeserialized.OnDeserialized() => OnDeserialized();
+
+    /// <exception cref="JsonException">A value is wrong.</exception>
+    protected virtual void OnDeserialized()
+    {
+        if (Window is { } window && (window.MinX > window.MaxX || window.MinY > window.MaxY))
+        {
+            throw new JsonException("window: minX and minY must not be more than maxX and maxY.");
+        }
+    }
+}
+
+/// <summary>The params of query_entities (TOOL-04): one page of the matching entities, in the space's order.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityQuery : EntityFilter
+{
+    public const string Method = "query_entities";
+
+    /// <summary>The most entities in a page: the server's page size (SRV-06).</summary>
+    public const int MaxLimit = 50;
+
+    // After the filters, like before they had their own type.
+    [JsonPropertyOrder(1)]
     public required int Offset { get; init; }
+
+    [JsonPropertyOrder(1)]
     public required int Limit { get; init; }
 
-    void IJsonOnDeserialized.OnDeserialized()
+    protected override void OnDeserialized()
     {
         if (Offset < 0)
         {
@@ -45,10 +64,7 @@ public sealed record EntityQuery : IJsonOnDeserialized
             throw new JsonException($"limit must be from 1 to {MaxLimit} (got {Limit}).");
         }
 
-        if (Window is { } window && (window.MinX > window.MaxX || window.MinY > window.MaxY))
-        {
-            throw new JsonException("window: minX and minY must not be more than maxX and maxY.");
-        }
+        base.OnDeserialized();
     }
 }
 
@@ -121,8 +137,7 @@ public sealed record EntityDetailsQuery : IJsonOnDeserialized
     }
 
     /// <summary>The message for a handle that <see cref="EntityHandle.TryParse"/> refuses.</summary>
-    public static string NotAHandle(int index, string? text) =>
-        $"handles[{index}]: \"{text}\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.";
+    public static string NotAHandle(int index, string? text) => $"handles[{index}]: {EntityHandle.Problem(text)}";
 }
 
 /// <summary>The result of get_entities: the entities in the order of their handles.</summary>
@@ -450,9 +465,9 @@ public sealed record EntityChange
     /// <summary>What is wrong with the item, without looking at the drawing, or null.</summary>
     public string? Problem()
     {
-        if (!EntityHandle.TryParse(Handle, out _))
+        if (EntityHandle.Problem(Handle) is { } problem)
         {
-            return $"\"{Handle}\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.";
+            return problem;
         }
 
         // One at most: in what order to do several would be a guess.
@@ -489,6 +504,44 @@ public sealed record Scaling
 
     [Description("More than 0: 2 doubles its size.")]
     public required double Factor { get; init; }
+}
+
+/// <summary>
+/// The params of match_entities, which delete_entities (TOOL-08) sends first when it is given
+/// filters: the handles of the matching entities, only if they are exactly <see cref="ExpectedCount"/>.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityMatch : EntityFilter
+{
+    public const string Method = "match_entities";
+
+    [JsonPropertyOrder(1)]
+    public required int ExpectedCount { get; init; }
+
+    /// <summary>
+    /// The error's message when the count is different. Without the real count, so that the
+    /// model can't just call again with it: it has to look at what the filters match.
+    /// </summary>
+    public static string Mismatch(int expectedCount) =>
+        $"The filters don't match exactly {expectedCount} entities, so nothing was deleted. Run query_entities with the same filters to see what they match.";
+}
+
+/// <summary>The result of match_entities, in the space's order.</summary>
+public sealed record EntityHandles
+{
+    public required IReadOnlyList<string> Handles { get; init; }
+}
+
+/// <summary>The params of delete_entities (TOOL-08): one chunk of the handles to delete.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityDeletion
+{
+    public const string Method = "delete_entities";
+
+    /// <summary>The most entities in a call.</summary>
+    public const int MaxItems = 100_000;
+
+    public required IReadOnlyList<string> Handles { get; init; }
 }
 
 /// <summary>One attribute value of an INSERT to create.</summary>

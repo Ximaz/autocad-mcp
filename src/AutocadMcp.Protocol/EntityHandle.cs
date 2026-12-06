@@ -16,4 +16,8 @@ public static class EntityHandle
     /// </summary>
     public static bool TryParse([NotNullWhen(true)] string? text, out long value) =>
         long.TryParse(text is { Length: <= 16 } ? text : null, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>Why the text isn't a handle, or null if it is one.</summary>
+    public static string? Problem(string? text) =>
+        TryParse(text, out _) ? null : $"\"{text}\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.";
 }

@@ -342,6 +342,226 @@
       }
     },
     {
+      "name": "delete_entities",
+      "title": "Delete entities",
+      "description": "Deletes entities of this conversation's drawing: by handle, up to 100,000 in one call, or all those that match query_entities' filters, only if they are exactly expectedCount. Each entity is deleted or fails on its own. Entities on locked layers aren't deleted.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handles": {
+            "description": "The entities' handles. Or else give filters, like query_entities', with expectedCount.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1,
+            "maxItems": 100000
+          },
+          "types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1
+          },
+          "layers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1
+          },
+          "block": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 255
+          },
+          "window": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "minX": {
+                "type": "number"
+              },
+              "minY": {
+                "type": "number"
+              },
+              "maxX": {
+                "type": "number"
+              },
+              "maxY": {
+                "type": "number"
+              },
+              "crossing": {
+                "description": "False or missing: only the entities fully inside. True: also those that cross its edge, by their bounding box, so it can also give entities near a corner.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "minX",
+              "minY",
+              "maxX",
+              "maxY"
+            ],
+            "additionalProperties": false,
+            "default": null
+          },
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 255
+          },
+          "expectedCount": {
+            "description": "With filters: how many entities query_entities found with them. If they don't match exactly that many now, nothing is deleted.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Items whose changes are in the drawing.",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Items that changed nothing, because of an error.",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Items that weren't done, because the call stopped first.",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failedItems": {
+            "description": "The first failed items, with their position in the call, from 0.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "version_mismatch",
+                    "not_ready",
+                    "drawing_closed",
+                    "connection_lost",
+                    "busy",
+                    "timeout",
+                    "cancelled",
+                    "invalid_arguments",
+                    "not_found",
+                    "unknown_method",
+                    "frame_too_large",
+                    "handler_failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "created": {
+            "description": "The first created objects, with the position of their item.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "ok",
+          "failed",
+          "skipped",
+          "failedItems",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Delete entities",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "get_drawing_info",
       "title": "Get drawing info",
       "description": "Describes this conversation's drawing (see use_drawing): its file, units, extents, what model space contains, and how many layers, blocks and layouts it has. Also lists the open drawings. Use it first, to learn about the drawing before using other tools.",

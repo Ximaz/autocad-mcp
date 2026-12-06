@@ -33,20 +33,13 @@ internal static class ModifyEntities
             return Refused(problem);
         }
 
-        // A handle can also be a layer's, for example.
-        if (ByHandle.Find(database, item.Handle) is not { } id || transaction.GetObject(id, OpenMode.ForRead) is not Entity entity)
+        if (!ByHandle.TryUnlocked(database, transaction, item.Handle, "changed", out var entity, out var failure))
         {
-            return Missing($"No entity has the handle {item.Handle}, or it was erased.");
+            return failure;
         }
 
-        // Someone locked it on purpose: the model must not unlock it on its own.
+        var id = entity.ObjectId;
         var type = id.ObjectClass.DxfName;
-        var layer = (LayerTableRecord)transaction.GetObject(entity.LayerId, OpenMode.ForRead);
-        if (layer.IsLocked)
-        {
-            return Refused($"{item.Handle} is on the locked layer {layer.Name}, so it wasn't changed. Ask the user before unlocking the layer.");
-        }
-
         var layers = (LayerTable)transaction.GetObject(database.LayerTableId, OpenMode.ForRead);
         if (item.Layer is { } layerName && !layers.Has(layerName))
         {
