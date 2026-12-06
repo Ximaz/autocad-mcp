@@ -120,8 +120,10 @@ public sealed record DrawingOpening : IJsonOnDeserialized
     /// <summary>A full path (SEC-03).</summary>
     public required string Path { get; init; }
 
-    // The server checked it, but the plugin is the one that opens the file (SEC-03).
-    void IJsonOnDeserialized.OnDeserialized() => FileRules.Check(Path, [FilePaths.Drawing]);
+    // The server checked it, but the plugin is the one that opens the file (SEC-03). "required"
+    // lets null in, and .NET 8 calls this before it checks that path is there.
+    void IJsonOnDeserialized.OnDeserialized() =>
+        FileRules.Check(Path ?? throw new JsonException("path must not be null."), [FilePaths.Drawing]);
 }
 
 /// <summary>

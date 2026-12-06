@@ -147,6 +147,7 @@ public class DrawingInfoTests
     [InlineData("open", """{"path":"A.dwg"}""", "\"A.dwg\" isn't a full path.")]
     [InlineData("open", """{"path":"C:\\Gabarits\\iso.dwt"}""", "must be a file ending with .dwg.")]
     [InlineData("open", """{}""", "path")]
+    [InlineData("open", """{"path":null}""", "path must not be null.")]
     [InlineData("new", """{"template":"C:\\Gabarits\\iso.dxf"}""", "must be a file ending with .dwt or .dwg.")]
     [InlineData("new", """{"template":"\\\\?\\C:\\iso.dwt"}""", "is a device path.")]
     [InlineData("new", """{"template":"C:\\iso.dwt","units":"mm"}""", "units")]
