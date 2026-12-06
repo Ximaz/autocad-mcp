@@ -38,6 +38,7 @@ internal static class ToolCatalogue
     /// <summary>All the tools.</summary>
     public static IEnumerable<McpServerTool> Tools =>
     [
+        Tool(typeof(BlockTools), nameof(BlockTools.ListBlocks)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
         Tool(typeof(EntityTools), nameof(EntityTools.CreateEntities)),
