@@ -81,3 +81,66 @@ public sealed record BlockAttributeInfo
     [Description("Its value in a new insert, cut to 1,000 characters. Missing if empty.")]
     public string? Default { get; init; }
 }
+
+/// <summary>
+/// The params of import_blocks (TOOL-10): copies block definitions from a library drawing into
+/// the drawing. The library is read on the side, never in the editor, and never saved.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BlockImport : IJsonOnDeserialized
+{
+    public const string Method = "import_blocks";
+
+    public const string BothGiven = "Give blocks or wholeDrawing, not both.";
+
+    public const string EmptyName = "blocks can't have empty names.";
+
+    /// <summary>The library's full path (SEC-03).</summary>
+    public required string Path { get; init; }
+
+    /// <summary>The blocks to copy, or null for all those that list_blocks would list.</summary>
+    public IReadOnlyList<string>? Blocks { get; init; }
+
+    /// <summary>The library is one symbol: its model space becomes one block, named after the file.</summary>
+    public required bool WholeDrawing { get; init; }
+
+    /// <summary>Replaces the drawing's blocks that have the same names, instead of keeping them.</summary>
+    public required bool ReplaceExisting { get; init; }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        // The server checked it, but the plugin is the one that opens the file (SEC-03).
+        if (!FilePaths.TryNormalize(Path, [FilePaths.Drawing], out _, out var problem))
+        {
+            throw new JsonException(problem);
+        }
+
+        if (WholeDrawing && Blocks is not null)
+        {
+            throw new JsonException(BothGiven);
+        }
+
+        if (Blocks is { Count: 0 })
+        {
+            throw new JsonException("blocks can't be empty: leave it out for all the blocks.");
+        }
+
+        if (Blocks?.Any(string.IsNullOrEmpty) == true)
+        {
+            throw new JsonException(EmptyName);
+        }
+    }
+}
+
+/// <summary>The result of import_blocks. The server gives it to the model as it is.</summary>
+public sealed record ImportedBlocks
+{
+    [Description("The blocks copied into the drawing, replaced ones included.")]
+    public required IReadOnlyList<string> Imported { get; init; }
+
+    [Description("The blocks that the drawing already had, kept as they were.")]
+    public required IReadOnlyList<string> Skipped { get; init; }
+
+    [Description("Only if the lists are cut: how many blocks there are.")]
+    public string? Note { get; init; }
+}

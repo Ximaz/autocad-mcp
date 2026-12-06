@@ -1032,6 +1032,94 @@
       }
     },
     {
+      "name": "import_blocks",
+      "title": "Import blocks",
+      "description": "Copies block definitions from a library drawing into this conversation's drawing, without inserting them: create_entities can then insert them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "The library's full path, like C:\\Symboles\\elec.dwg.",
+            "type": "string"
+          },
+          "blocks": {
+            "description": "The blocks to copy. All if missing.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null,
+            "minItems": 1
+          },
+          "wholeDrawing": {
+            "description": "The library is one symbol: copy its model space as one block named after the file.",
+            "type": "boolean",
+            "default": false
+          },
+          "replaceExisting": {
+            "description": "Replace the drawing's blocks that have the same names, which changes their inserts. Ask the user first.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "imported": {
+            "description": "The blocks copied into the drawing, replaced ones included.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "description": "The blocks that the drawing already had, kept as they were.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "description": "Only if the lists are cut: how many blocks there are.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "imported",
+          "skipped"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Import blocks",
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "list_blocks",
       "title": "List blocks",
       "description": "Lists the blocks of this conversation's drawing, a page at a time: name, entity count, base point, and the attributes that create_entities can set, with their prompt and default value.",
