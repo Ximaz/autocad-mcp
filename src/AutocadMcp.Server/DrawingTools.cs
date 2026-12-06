@@ -61,6 +61,76 @@ internal static class DrawingTools
         };
     }
 
+    [McpServerTool(
+        Name = "open_drawing", Title = "Open a drawing", ReadOnly = false, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description("Opens a drawing in AutoCAD, or selects it if it is open, and makes it this conversation's drawing.")]
+    public static async Task<UsedDrawing> OpenDrawing(
+        RequestContext<CallToolRequestParams> call,
+        [Description("Its full path, like C:\\Plans\\plan.dwg.")]
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        var parameters = new DrawingOpening { Path = FilePolicy.Check(path, [FilePaths.Drawing], AllowedFolders(call)) };
+        return Use(call, await Autocad.RunAsync(
+            call.Server,
+            DrawingOpening.Method,
+            JsonSerializer.SerializeToElement(parameters, ProtocolJsonContext.Default.DrawingOpening),
+            cancellationToken));
+    }
+
+    [McpServerTool(
+        Name = "new_drawing", Title = "New drawing", ReadOnly = false, Destructive = false, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description("Creates a new drawing in AutoCAD, not saved yet, and makes it this conversation's drawing. "
+        + "To write it to a file, call save_copy after.")]
+    public static async Task<UsedDrawing> NewDrawing(
+        RequestContext<CallToolRequestParams> call,
+        [Description("Only if the user named a template to start from: its full path. Leave it out otherwise.")]
+        string? template = null,
+        CancellationToken cancellationToken = default)
+    {
+        var parameters = new DrawingCreation
+        {
+            Template = template is null ? null : FilePolicy.Check(template, [FilePaths.Template, FilePaths.Drawing], AllowedFolders(call)),
+        };
+        return Use(call, await Autocad.RunAsync(
+            call.Server,
+            DrawingCreation.Method,
+            JsonSerializer.SerializeToElement(parameters, ProtocolJsonContext.Default.DrawingCreation),
+            cancellationToken));
+    }
+
+    [McpServerTool(
+        Name = "save_copy", Title = "Save a copy", ReadOnly = false, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description("Writes a copy of this conversation's drawing to a new file, in AutoCAD's current DWG format. "
+        + "The drawing itself isn't saved: only the user saves it, in AutoCAD.")]
+    public static async Task<SavedCopy> SaveCopy(
+        RequestContext<CallToolRequestParams> call,
+        [Description("The new file's full path, ending with .dwg, as the user gave it. An existing file is refused.")]
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        var parameters = new DrawingCopy { Path = FilePolicy.Check(path, [FilePaths.Drawing], AllowedFolders(call)) };
+        var result = await Autocad.RunAsync(
+            call, DrawingCopy.Method, JsonSerializer.SerializeToElement(parameters, ProtocolJsonContext.Default.DrawingCopy), cancellationToken);
+        return result.Deserialize(ProtocolJsonContext.Default.SavedCopy)
+            ?? throw new InvalidOperationException("The plugin's result is null.");
+    }
+
+    private static IReadOnlyList<string> AllowedFolders(RequestContext<CallToolRequestParams> call) =>
+        call.Services!.GetRequiredService<Settings>().AllowedFolders;
+
+    // The drawing that open_drawing or new_drawing gives becomes the conversation's (SRV-12).
+    private static UsedDrawing Use(RequestContext<CallToolRequestParams> call, JsonElement result)
+    {
+        var opened = result.Deserialize(ProtocolJsonContext.Default.OpenedDrawing)
+            ?? throw new InvalidOperationException("The plugin's result is null.");
+        call.Services!.GetRequiredService<Conversations>().Use(call, new ChosenDrawing(opened.Id, opened.Name));
+        return new UsedDrawing { Drawing = opened.Name, AlreadyOpen = opened.AlreadyOpen };
+    }
+
     private static ListedDrawing Choose(IReadOnlyList<ListedDrawing> open, string wanted)
     {
         if (string.Equals(wanted, Selected, StringComparison.OrdinalIgnoreCase))
@@ -77,7 +147,7 @@ internal static class DrawingTools
                 found.Count == 0
                     ? $"No open drawing is named \"{wanted}\". "
                         + (open.Count == 0 ? "No drawing is open in AutoCAD." : $"The open drawings are: {string.Join(", ", open.Select(listed => listed.Name))}.")
-                        + " If the drawing the user wants isn't open, ask them to open it."
+                        + " If the drawing the user wants isn't open, ask them whether to open it."
                     : $"Several open drawings are named \"{wanted}\": {string.Join(", ", found.Select(listed => listed.Name))}. "
                         + "Give the full path of the one the user wants.");
     }
@@ -88,6 +158,16 @@ internal static class DrawingTools
         var file = name[(name.LastIndexOfAny(['\\', '/']) + 1)..];
         return [name, file, Path.GetFileNameWithoutExtension(file)];
     }
+}
+
+/// <summary>The result of open_drawing and new_drawing.</summary>
+internal sealed record UsedDrawing
+{
+    [Description("This conversation's drawing now: its full path, or its name if it was never saved.")]
+    public required string Drawing { get; init; }
+
+    [Description("True if it was already open: it was only selected, and keeps its unsaved changes.")]
+    public bool? AlreadyOpen { get; init; }
 }
 
 /// <summary>use_drawing's result.</summary>

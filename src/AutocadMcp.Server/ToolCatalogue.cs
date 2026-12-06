@@ -44,6 +44,13 @@ internal static class ToolCatalogue
                         node["type"] = type;
                     }
 
+                    // An optional parameter can be left out: a null default says nothing more, and
+                    // costs tokens (SRV-02).
+                    if (node is JsonObject schema && schema.TryGetPropertyValue("default", out var value) && value is null)
+                    {
+                        schema.Remove("default");
+                    }
+
                     return node;
                 },
             },
@@ -58,6 +65,9 @@ internal static class ToolCatalogue
         Tool(typeof(BlockTools), nameof(BlockTools.ImportBlocks)),
         Tool(typeof(BlockTools), nameof(BlockTools.ListBlocks)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
+        Tool(typeof(DrawingTools), nameof(DrawingTools.NewDrawing)),
+        Tool(typeof(DrawingTools), nameof(DrawingTools.OpenDrawing)),
+        Tool(typeof(DrawingTools), nameof(DrawingTools.SaveCopy)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
         Tool(typeof(EntityTools), nameof(EntityTools.CreateEntities)),
         Tool(typeof(EntityTools), nameof(EntityTools.DeleteEntities)),

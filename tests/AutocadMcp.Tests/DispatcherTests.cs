@@ -50,6 +50,28 @@ public sealed class DispatcherTests
     }
 
     [Fact(Timeout = LimitMs)]
+    public async Task A_method_without_a_drawing_runs_once_without_a_lock_and_names_the_drawing_it_gives()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var runs = new List<(string Name, long RequestId)>();
+        dispatcher.AddWithoutDrawing("open", DispatcherTestsJsonContext.Default.TestParams, (parameters, requestId) =>
+        {
+            runs.Add((parameters.Name, requestId));
+            return new Response { Id = requestId, Drawing = "C" };
+        });
+
+        var answer = RunAsync(NewRequest("open", """{"name":"x"}""") with { DrawingId = null }, token);
+        queue.RunNext();
+        var refused = await RunAsync(NewRequest("open", "null") with { DrawingId = null }, token);
+
+        Assert.Equal(["open", DrawingList.Method], dispatcher.Methods);
+        Assert.Equal([("x", 7L)], runs);
+        Assert.Equal((7L, "C", null), ((await answer).Id, (await answer).Drawing, (await answer).Error));
+        Assert.Equal((ErrorCode.InvalidArguments, "Invalid params: params must not be null."), (refused.Error?.Code, refused.Error?.Message));
+        Assert.Empty(events);
+    }
+
+    [Fact(Timeout = LimitMs)]
     public async Task An_unknown_method_is_refused_even_if_autocad_is_busy()
     {
         ready = false;

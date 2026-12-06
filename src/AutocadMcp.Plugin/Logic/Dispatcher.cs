@@ -95,8 +95,26 @@ internal sealed class Dispatcher<TDrawing>(
         JsonTypeInfo<TParams> paramsType,
         Func<TParams, Func<HandlerContext<TDrawing>, Response?>> start)
         where TParams : class =>
-        entries.Add(method, new Entry(changesDrawing, json =>
+        entries.Add(method, new Entry(changesDrawing, TakesDrawing: true, json =>
             start(json.Deserialize(paramsType) ?? throw new JsonException("params must not be null."))));
+
+    /// <summary>
+    /// Adds a method that takes no drawing (SRV-12), like open_drawing, which gives the one it
+    /// opens: get its ID with <see cref="IdOf"/>. It runs in one step, without a lock.
+    /// </summary>
+    /// <param name="method">The name that requests use.</param>
+    /// <param name="paramsType">Like in the other Add.</param>
+    /// <param name="handler">
+    /// Runs the requests on the main thread, with their params and ID. If its response names a
+    /// drawing, it is the one that the audit log records (SRV-08).
+    /// </param>
+    public void AddWithoutDrawing<TParams>(string method, JsonTypeInfo<TParams> paramsType, Func<TParams, long, Response> handler)
+        where TParams : class =>
+        entries.Add(method, new Entry(ChangesDrawing: false, TakesDrawing: false, json =>
+        {
+            var parameters = json.Deserialize(paramsType) ?? throw new JsonException("params must not be null.");
+            return context => handler(parameters, context.RequestId);
+        }));
 
     /// <summary>
     /// Call it on the main thread just before AutoCAD closes a drawing, while it can still be
@@ -136,7 +154,8 @@ internal sealed class Dispatcher<TDrawing>(
                 Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"));
         }
 
-        if (request.DrawingId is not { } drawingId)
+        var drawingId = request.DrawingId;
+        if (drawingId is null && entry.TakesDrawing)
         {
             return Task.FromResult(
                 Response.Failure(request.Id, ErrorCode.InvalidArguments, $"{request.Method} needs the ID of a drawing."));
@@ -154,7 +173,7 @@ internal sealed class Dispatcher<TDrawing>(
         string? drawingName = null;
         return queue.RunAsync(
             request,
-            () => Protect(request, RunStep, cancellationToken) is { } response ? response with { Drawing = drawingName } : null,
+            () => Protect(request, RunStep, cancellationToken) is { } response ? response with { Drawing = drawingName ?? response.Drawing } : null,
             cancellationToken);
 
         Response? ReadParams()
@@ -177,6 +196,12 @@ internal sealed class Dispatcher<TDrawing>(
 
         Response? RunStep()
         {
+            if (!entry.TakesDrawing)
+            {
+                // Its handler never reads the drawing.
+                return run!(new HandlerContext<TDrawing>(request.Id, null!, cancellationToken, progress));
+            }
+
             // At each step, because the drawing can be closed between two.
             var drawing = ids.FirstOrDefault(pair => pair.Value == drawingId).Key;
             if (context is null)
@@ -239,5 +264,5 @@ internal sealed class Dispatcher<TDrawing>(
     }
 
     private sealed record Entry(
-        bool ChangesDrawing, Func<JsonElement, Func<HandlerContext<TDrawing>, Response?>> Read);
+        bool ChangesDrawing, bool TakesDrawing, Func<JsonElement, Func<HandlerContext<TDrawing>, Response?>> Read);
 }
