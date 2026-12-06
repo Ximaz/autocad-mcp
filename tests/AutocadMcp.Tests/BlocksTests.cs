@@ -54,6 +54,7 @@ public class BlocksTests
 
     [Theory]
     [InlineData("""{"path":"elec.dwg","wholeDrawing":false,"replaceExisting":false}""", "\"elec.dwg\" isn't a full path.")]
+    [InlineData("""{"path":null,"wholeDrawing":false,"replaceExisting":false}""", "path must not be null.")]
     [InlineData("""{"path":"\\\\?\\C:\\elec.dwg","wholeDrawing":false,"replaceExisting":false}""", "is a device path.")]
     [InlineData("""{"path":"C:\\elec.dxf","wholeDrawing":false,"replaceExisting":false}""", "must be a file ending with .dwg.")]
     [InlineData("""{"path":"C:\\elec.dwg","blocks":["A"],"wholeDrawing":true,"replaceExisting":false}""", "Give blocks or wholeDrawing, not both.")]
