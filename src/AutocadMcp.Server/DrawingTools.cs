@@ -82,10 +82,11 @@ internal static class DrawingTools
     [McpServerTool(
         Name = "new_drawing", Title = "New drawing", ReadOnly = false, Destructive = false, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true)]
-    [Description("Creates a drawing in AutoCAD, not saved yet, and makes it this conversation's drawing.")]
+    [Description("Creates a new drawing in AutoCAD, not saved yet, and makes it this conversation's drawing. "
+        + "To write it to a file, call save_copy after.")]
     public static async Task<UsedDrawing> NewDrawing(
         RequestContext<CallToolRequestParams> call,
-        [Description("A template's full path. The user's default template if missing.")]
+        [Description("Only if the user named a template to start from: its full path. Leave it out otherwise.")]
         string? template = null,
         CancellationToken cancellationToken = default)
     {

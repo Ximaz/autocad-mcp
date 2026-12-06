@@ -1854,12 +1854,12 @@
     {
       "name": "new_drawing",
       "title": "New drawing",
-      "description": "Creates a drawing in AutoCAD, not saved yet, and makes it this conversation's drawing.",
+      "description": "Creates a new drawing in AutoCAD, not saved yet, and makes it this conversation's drawing. To write it to a file, call save_copy after.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "template": {
-            "description": "A template's full path. The user's default template if missing.",
+            "description": "Only if the user named a template to start from: its full path. Leave it out otherwise.",
             "type": [
               "string",
               "null"

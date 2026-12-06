@@ -29,7 +29,7 @@ internal static class DrawingFiles
 
             return File.Exists(parameters.Path)
                 ? Added(requestId, idOf, () => documents.AppContextOpenDocument(parameters.Path), $"AutoCAD didn't open {parameters.Path}.")
-                : Response.Failure(requestId, ErrorCode.NotFound, $"No file is at {parameters.Path}.");
+                : Response.Failure(requestId, ErrorCode.InvalidArguments, $"No file is at {parameters.Path}. Ask the user for the drawing's full path.");
         };
 
     /// <param name="idOf">Like in Open.</param>
@@ -38,7 +38,10 @@ internal static class DrawingFiles
         {
             if (parameters.Template is { } template && !File.Exists(template))
             {
-                return Response.Failure(requestId, ErrorCode.NotFound, $"No file is at {template}.");
+                return Response.Failure(
+                    requestId,
+                    ErrorCode.InvalidArguments,
+                    $"No template is at {template}. Leave template out for the user's default one, or ask the user for its full path.");
             }
 
             var chosen = parameters.Template ?? DefaultTemplate();
