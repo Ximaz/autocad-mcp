@@ -42,6 +42,33 @@ public class BlocksTests
         Assert.Equal(Json, JsonSerializer.Serialize(JsonSerializer.Deserialize(Json, ProtocolJsonContext.Default.BlockListParams)!, ProtocolJsonContext.Default.BlockListParams));
     }
 
+    [Fact]
+    public void An_import_and_its_result_read_back_what_they_write()
+    {
+        const string Import = """{"path":"C:\\Symboles\\elec.dwg","blocks":["Disjoncteur"],"wholeDrawing":false,"replaceExisting":true}""";
+        const string Result = """{"imported":["Disjoncteur"],"skipped":[]}""";
+
+        Assert.Equal(Import, JsonSerializer.Serialize(JsonSerializer.Deserialize(Import, ProtocolJsonContext.Default.BlockImport)!, ProtocolJsonContext.Default.BlockImport));
+        Assert.Equal(Result, JsonSerializer.Serialize(JsonSerializer.Deserialize(Result, ProtocolJsonContext.Default.ImportedBlocks)!, ProtocolJsonContext.Default.ImportedBlocks));
+    }
+
+    [Theory]
+    [InlineData("""{"path":"elec.dwg","wholeDrawing":false,"replaceExisting":false}""", "\"elec.dwg\" isn't a full path.")]
+    [InlineData("""{"path":"\\\\?\\C:\\elec.dwg","wholeDrawing":false,"replaceExisting":false}""", "is a device path.")]
+    [InlineData("""{"path":"C:\\elec.dxf","wholeDrawing":false,"replaceExisting":false}""", "must be a file ending with .dwg.")]
+    [InlineData("""{"path":"C:\\elec.dwg","blocks":["A"],"wholeDrawing":true,"replaceExisting":false}""", "Give blocks or wholeDrawing, not both.")]
+    [InlineData("""{"path":"C:\\elec.dwg","blocks":[],"wholeDrawing":false,"replaceExisting":false}""", "blocks can't be empty")]
+    [InlineData("""{"path":"C:\\elec.dwg","blocks":["A",null],"wholeDrawing":false,"replaceExisting":false}""", "blocks can't have empty names.")]
+    [InlineData("""{"path":"C:\\elec.dwg","blocks":[""],"wholeDrawing":false,"replaceExisting":false}""", "blocks can't have empty names.")]
+    [InlineData("""{"path":"C:\\elec.dwg","wholeDrawing":false,"replaceExisting":false,"replace":true}""", "replace")]
+    [InlineData("""{"path":"C:\\elec.dwg","wholeDrawing":false}""", "replaceExisting")]
+    public void The_plugin_refuses_an_import_with_a_bad_path_or_arguments(string json, string expected)
+    {
+        var error = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.BlockImport));
+
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("""{"offset":-1,"limit":1,"includeAnonymous":false,"withReferenceCounts":false}""", "offset must be 0 or more (got -1).")]
     [InlineData("""{"offset":0,"limit":0,"includeAnonymous":false,"withReferenceCounts":false}""", "limit must be from 1 to 50 (got 0).")]

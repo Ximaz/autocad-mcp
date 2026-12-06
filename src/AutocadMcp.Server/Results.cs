@@ -147,9 +147,11 @@ internal static class Results
         }
     }
 
-    // The value made with the most items, from max down to min, whose text fits. The smaller
-    // one doesn't always fit when the larger one does: the last page has no note.
-    private static T Fit<T>(int max, int min, Func<int, T> make)
+    /// <summary>
+    /// The value made with the most items, from max down to min, whose text fits. The smaller
+    /// one doesn't always fit when the larger one does: the last page has no note.
+    /// </summary>
+    public static T Fit<T>(int max, int min, Func<int, T> make)
     {
         for (var count = max; count > min; count--)
         {

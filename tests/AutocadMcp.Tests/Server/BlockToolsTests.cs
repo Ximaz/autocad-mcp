@@ -21,6 +21,9 @@ public sealed class BlockToolsTests : IAsyncDisposable
     private readonly ConcurrentQueue<Request> received = new();
     private PipeHost? plugin;
 
+    // What the fake plugin answers to import_blocks.
+    private ImportedBlocks imported = new() { Imported = ["Disjoncteur"], Skipped = ["Prise"] };
+
     public BlockToolsTests() => extraPipe = PipeHostTests.OpenExtraPipe(pipeName);
 
     public async ValueTask DisposeAsync()
@@ -93,6 +96,89 @@ public sealed class BlockToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == BlockListParams.Method);
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task import_blocks_sends_the_path_in_normal_form_to_the_conversations_drawing_and_gives_the_names()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(
+            Call(3, "import_blocks", """{"path":"c:/Symboles/./elec.dwg","blocks":["Disjoncteur","Prise"],"replaceExisting":true}"""), token);
+        var defaults = await server.SendAsync(
+            Call(4, "import_blocks", """{"path":"C:\\Symboles\\Disjoncteur.dwg","wholeDrawing":true}"""), token);
+
+        var requests = received.Where(request => request.Method == BlockImport.Method).ToList();
+        Assert.Equal(["d1", "d1"], requests.Select(request => request.DrawingId));
+        Assert.Equal(
+            """{"path":"C:\\Symboles\\elec.dwg","blocks":["Disjoncteur","Prise"],"wholeDrawing":false,"replaceExisting":true}""",
+            requests[0].Params.GetRawText());
+        Assert.Equal(
+            """{"path":"C:\\Symboles\\Disjoncteur.dwg","wholeDrawing":true,"replaceExisting":false}""",
+            requests[1].Params.GetRawText());
+        Assert.Null(answer!["isError"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"imported":["Disjoncteur"],"skipped":["Prise"]}"""), answer["structuredContent"]));
+        Assert.Null(defaults!["isError"]);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task A_long_list_of_names_is_cut_with_the_counts()
+    {
+        imported = new ImportedBlocks
+        {
+            Imported = [.. Enumerable.Range(0, 70).Select(i => $"Symbole {i}")],
+            Skipped = [.. Enumerable.Range(0, 10).Select(i => $"Existant {i}")],
+        };
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "import_blocks", """{"path":"C:\\Symboles\\elec.dwg"}"""), token);
+
+        var result = answer!["structuredContent"]!;
+        Assert.Equal(Results.MaxRows, result["imported"]!.AsArray().Count);
+        Assert.Equal("Symbole 49", result["imported"]![49]!.GetValue<string>());
+        Assert.Empty(result["skipped"]!.AsArray());
+        Assert.Equal("Only 50 of the 80 names are listed: 70 imported, 10 skipped.", result["note"]!.GetValue<string>());
+        Assert.InRange(Encoding.UTF8.GetByteCount(result.ToJsonString()), 1, Results.MaxTextBytes);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{}""")]
+    [InlineData("""{"path":"elec.dwg"}""")]
+    [InlineData("""{"path":"\\\\server\\share\\elec.dwg"}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dxf"}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dwg","blocks":["A"],"wholeDrawing":true}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dwg","blocks":[]}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dwg","blocks":[null]}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dwg","blocks":[""]}""")]
+    [InlineData("""{"path":"C:\\Symboles\\elec.dwg","replace":true}""")]
+    public async Task Imports_with_a_path_or_arguments_that_dont_fit_are_refused_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "import_blocks", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method == BlockImport.Method);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task With_allowed_folders_a_library_must_be_in_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(
+            token, new Settings { AuditFolder = Path.Combine(folder, "audit"), AllowedFolders = [@"D:\Bibliothèque"] });
+
+        var outside = await server.SendAsync(Call(3, "import_blocks", """{"path":"C:\\Symboles\\elec.dwg"}"""), token);
+        var inside = await server.SendAsync(Call(4, "import_blocks", """{"path":"d:\\bibliothèque\\elec.dwg"}"""), token);
+
+        Assert.Equal(
+            "C:\\Symboles\\elec.dwg isn't in a folder that this server may use: D:\\Bibliothèque. Correct the arguments, then try again.",
+            outside!["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Null(inside!["isError"]);
+        Assert.Equal("""{"path":"D:\\biblioth\u00E8que\\elec.dwg","wholeDrawing":false,"replaceExisting":false}""", received.Last().Params.GetRawText());
+    }
+
     private static int Int(JsonNode page, string name) => page[name]!.GetValue<int>();
 
     private static string Call(int id, string tool, string arguments) =>
@@ -106,8 +192,13 @@ public sealed class BlockToolsTests : IAsyncDisposable
     }
 
     // Like the real plugin, with one drawing, d1, and 70 blocks: B0 to B69, each with one attribute.
-    private static Response Answer(Request request)
+    private Response Answer(Request request)
     {
+        if (request.Method == BlockImport.Method)
+        {
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(imported, ProtocolJsonContext.Default.ImportedBlocks) };
+        }
+
         if (request.Method == DrawingList.Method)
         {
             return new Response
@@ -138,7 +229,7 @@ public sealed class BlockToolsTests : IAsyncDisposable
         return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(list, ProtocolJsonContext.Default.BlockList) };
     }
 
-    private async Task<ServerExchange> StartAsync(CancellationToken token)
+    private async Task<ServerExchange> StartAsync(CancellationToken token, Settings? settings = null)
     {
         plugin = new PipeHost(
             pipeName,
@@ -150,7 +241,7 @@ public sealed class BlockToolsTests : IAsyncDisposable
             },
             _ => { });
         plugin.Start();
-        var server = new ServerExchange(folder, _ => { }, () => pipeName);
+        var server = new ServerExchange(folder, _ => { }, () => pipeName, settings);
         await server.SendAsync(ServerExchange.Initialize, token);
         await server.SendAsync(ServerExchange.Initialized, token);
         await server.SendAsync(Call(2, "use_drawing", """{"drawing":"selected"}"""), token);
