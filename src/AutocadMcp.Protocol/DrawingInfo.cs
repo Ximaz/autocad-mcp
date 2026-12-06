@@ -183,12 +183,12 @@ public sealed record DrawingSave : IJsonOnDeserialized
         ArgumentNullException.ThrowIfNull(openElsewhere);
         if ((Path ?? ownPath) is not { } target)
         {
-            return "This drawing was never saved, so give path.";
+            return "This drawing was never saved: ask the user where to save it, then give that path.";
         }
 
         var own = target.Equals(ownPath, StringComparison.OrdinalIgnoreCase);
-        return own && readOnly ? $"{target} is open read-only in AutoCAD: give another path to save a copy."
-            : !own && openElsewhere(target) ? $"{target} is open in AutoCAD as another drawing: give another path."
+        return own && readOnly ? $"{target} is open read-only in AutoCAD: to save a copy, ask the user for another path."
+            : !own && openElsewhere(target) ? $"{target} is open in AutoCAD as another drawing: ask the user for another path."
             : !own && !Overwrite && exists(target) ? $"{target} already exists. To replace it, ask the user first, then give overwrite: true."
             : null;
     }

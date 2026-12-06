@@ -176,16 +176,16 @@ public class DrawingInfoTests
 
     // A.dwg, B.dwg and C.dwg exist, and C.dwg is open as another drawing.
     [Theory]
-    [InlineData(null, null, false, false, "This drawing was never saved, so give path.")]
+    [InlineData(null, null, false, false, "This drawing was never saved: ask the user where to save it, then give that path.")]
     [InlineData(null, @"C:\Plans\New.dwg", false, false, null)]
     [InlineData(@"C:\Plans\A.dwg", null, false, false, null)]
     [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", false, false, null)]
-    [InlineData(@"C:\Plans\A.dwg", null, true, false, @"C:\Plans\A.dwg is open read-only in AutoCAD: give another path to save a copy.")]
-    [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", true, true, @"c:\plans\a.DWG is open read-only in AutoCAD: give another path to save a copy.")]
+    [InlineData(@"C:\Plans\A.dwg", null, true, false, @"C:\Plans\A.dwg is open read-only in AutoCAD: to save a copy, ask the user for another path.")]
+    [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", true, true, @"c:\plans\a.DWG is open read-only in AutoCAD: to save a copy, ask the user for another path.")]
     [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\New.dwg", true, false, null)]
     [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", false, false, @"C:\Plans\B.dwg already exists. To replace it, ask the user first, then give overwrite: true.")]
     [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", false, true, null)]
-    [InlineData(null, @"C:\Plans\C.dwg", false, true, @"C:\Plans\C.dwg is open in AutoCAD as another drawing: give another path.")]
+    [InlineData(null, @"C:\Plans\C.dwg", false, true, @"C:\Plans\C.dwg is open in AutoCAD as another drawing: ask the user for another path.")]
 
     // A second copy of a drawing that is open is read-only in AutoCAD. The first one can still save.
     [InlineData(@"C:\Plans\C.dwg", null, false, false, null)]
