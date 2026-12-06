@@ -1,11 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AutocadMcp.Plugin.Logic;
 using AutocadMcp.Protocol;
 using Xunit;
 
 namespace AutocadMcp.Tests;
 
-// TOOL-04 to TOOL-07. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
+// TOOL-04 to TOOL-08. CI runs these tests in en-US and fr-FR: no text may depend on the culture.
 public class EntitiesTests
 {
     private static readonly EntityWindow Inside = new() { MinX = 0, MinY = 0, MaxX = 10, MaxY = 5 };
@@ -305,4 +306,40 @@ public class EntitiesTests
         Assert.Equal(
             "lineweight must be ByLayer, ByBlock, Default, or one of 0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1, 1.06, 1.2, 1.4, 1.58, 2, 2.11 (got \"0,25\").",
             EntityFormat.WrongLineweight("0,25"));
+
+    [Fact]
+    public void A_match_request_has_the_filters_of_query_entities_and_reads_back_what_it_writes()
+    {
+        const string Json = """{"expectedCount":12,"types":["CIRCLE"],"layers":["TEMP"],"block":"Porte","window":{"minX":0,"minY":0,"maxX":10,"maxY":5,"crossing":true},"space":"Plan 1"}""";
+
+        var match = JsonSerializer.Deserialize(Json, ProtocolJsonContext.Default.EntityMatch)!;
+
+        Assert.Equal(12, match.ExpectedCount);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Json), JsonNode.Parse(JsonSerializer.Serialize(match, ProtocolJsonContext.Default.EntityMatch))));
+    }
+
+    [Theory]
+    [InlineData("""{"expectedCount":1,"window":{"minX":10,"minY":0,"maxX":0,"maxY":5}}""", "window: minX and minY must not be more than maxX and maxY.")]
+    [InlineData("""{"expectedCount":1,"offset":0}""", "offset")]
+    [InlineData("""{"types":["LINE"]}""", "expectedCount")]
+    public void The_plugin_refuses_match_params_that_are_wrong_or_unknown(string json, string expected)
+    {
+        var error = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.EntityMatch));
+
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_wrong_count_says_only_the_count_that_was_expected() =>
+        Assert.Equal(
+            "The filters don't match exactly 12 entities, so nothing was deleted. Run query_entities with the same filters to see what they match.",
+            EntityMatch.Mismatch(12));
+
+    [Fact]
+    public void A_deletion_request_reads_back_what_it_writes()
+    {
+        const string Json = """{"handles":["2CE","1F3"]}""";
+
+        Assert.Equal(Json, JsonSerializer.Serialize(JsonSerializer.Deserialize(Json, ProtocolJsonContext.Default.EntityDeletion)!, ProtocolJsonContext.Default.EntityDeletion));
+    }
 }

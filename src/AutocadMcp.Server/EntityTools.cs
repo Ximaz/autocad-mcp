@@ -48,6 +48,81 @@ internal static class EntityTools
             cancellationToken));
     }
 
+    [McpServerTool(
+        Name = "delete_entities", Title = "Delete entities", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description(
+        "Deletes entities of this conversation's drawing: by handle, up to 100,000 in one call, or all those that "
+        + "match query_entities' filters, only if they are exactly expectedCount. Each entity is deleted or fails "
+        + "on its own. Entities on locked layers aren't deleted.")]
+    public static async Task<BatchSummary> DeleteEntities(
+        RequestContext<CallToolRequestParams> call,
+        IProgress<ProgressNotificationValue> progress,
+        [Description("The entities' handles. Or else give filters, like query_entities', with expectedCount.")]
+        [MinLength(1)]
+        [MaxLength(EntityDeletion.MaxItems)]
+        string[]? handles = null,
+        [MinLength(1)]
+        string[]? types = null,
+        [MinLength(1)]
+        string[]? layers = null,
+        [MaxLength(255)]
+        string? block = null,
+        EntityWindow? window = null,
+        [MaxLength(255)]
+        string? space = null,
+        [Description("With filters: how many entities query_entities found with them. If they don't match exactly that many now, nothing is deleted.")]
+        [Range(1, EntityDeletion.MaxItems)]
+        int? expectedCount = null,
+        CancellationToken cancellationToken = default)
+    {
+        var filtered = types is not null || layers is not null || block is not null || window is not null || space is not null;
+        if (handles is not null && (filtered || expectedCount is not null))
+        {
+            throw new ToolException(ToolErrors.ValidationFailed, "Give handles, or filters with expectedCount, not both.");
+        }
+
+        if (handles is null && expectedCount is null)
+        {
+            throw new ToolException(
+                ToolErrors.ValidationFailed, "Give handles, or filters with expectedCount: how many entities query_entities found with them.");
+        }
+
+        if (handles is not null)
+        {
+            Check(handles, EntityHandle.Problem, "handles");
+        }
+        else
+        {
+            // ponytail: this request has its own time limit, so the call can take a little more than
+            // AUTOCAD_MCP_TIMEOUT (SRV-07). Share the limit if it matters.
+            var match = new EntityMatch
+            {
+                Types = types,
+                Layers = layers,
+                Block = block,
+                Window = window,
+                Space = space,
+                ExpectedCount = expectedCount!.Value,
+            };
+            var result = await Autocad.RunAsync(
+                call,
+                EntityMatch.Method,
+                JsonSerializer.SerializeToElement(match, ProtocolJsonContext.Default.EntityMatch),
+                cancellationToken);
+            handles = [.. (result.Deserialize(ProtocolJsonContext.Default.EntityHandles)
+                ?? throw new InvalidOperationException("The plugin's result is null.")).Handles];
+        }
+
+        return Results.Summarize(await Autocad.RunBatchAsync(
+            call,
+            EntityDeletion.Method,
+            handles,
+            chunk => JsonSerializer.SerializeToElement(new EntityDeletion { Handles = chunk }, ProtocolJsonContext.Default.EntityDeletion),
+            progress,
+            cancellationToken));
+    }
+
     /// <summary>The most handles in a call of get_entities.</summary>
     public const int MaxHandles = 200;
 
@@ -194,13 +269,13 @@ internal static class EntityTools
     }
 
     // Before AutoCAD, so that nothing is done if one item is wrong, and the message gives its position in the call.
-    private static void Check<T>(IReadOnlyList<T> items, Func<T, string?> problem)
+    private static void Check<T>(IReadOnlyList<T> items, Func<T, string?> problem, string name = "items")
     {
         for (var i = 0; i < items.Count; i++)
         {
             if (problem(items[i]) is { } text)
             {
-                throw new ToolException(ToolErrors.ValidationFailed, $"items[{i}]: {text}");
+                throw new ToolException(ToolErrors.ValidationFailed, $"{name}[{i}]: {text}");
             }
         }
     }
