@@ -219,7 +219,6 @@
               "string",
               "null"
             ],
-            "default": null,
             "maxLength": 255
           },
           "createMissingLayers": {
@@ -357,7 +356,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1,
             "maxItems": 100000
           },
@@ -369,7 +367,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1
           },
           "layers": {
@@ -380,7 +377,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1
           },
           "block": {
@@ -388,7 +384,6 @@
               "string",
               "null"
             ],
-            "default": null,
             "maxLength": 255
           },
           "window": {
@@ -420,15 +415,13 @@
               "maxX",
               "maxY"
             ],
-            "additionalProperties": false,
-            "default": null
+            "additionalProperties": false
           },
           "space": {
             "type": [
               "string",
               "null"
             ],
-            "default": null,
             "maxLength": 255
           },
           "expectedCount": {
@@ -437,7 +430,6 @@
               "integer",
               "null"
             ],
-            "default": null,
             "minimum": 1,
             "maximum": 100000
           }
@@ -1042,7 +1034,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1
           },
           "wholeDrawing": {
@@ -1861,6 +1852,110 @@
       }
     },
     {
+      "name": "new_drawing",
+      "title": "New drawing",
+      "description": "Creates a drawing in AutoCAD, not saved yet, and makes it this conversation's drawing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "description": "A template's full path. The user's default template if missing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "drawing": {
+            "description": "This conversation's drawing now: its full path, or its name if it was never saved.",
+            "type": "string"
+          },
+          "alreadyOpen": {
+            "description": "True if it was already open: it was only selected, and keeps its unsaved changes.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "drawing"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "New drawing",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "open_drawing",
+      "title": "Open a drawing",
+      "description": "Opens a drawing in AutoCAD, or selects it if it is open, and makes it this conversation's drawing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Its full path, like C:\\Plans\\plan.dwg.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "drawing": {
+            "description": "This conversation's drawing now: its full path, or its name if it was never saved.",
+            "type": "string"
+          },
+          "alreadyOpen": {
+            "description": "True if it was already open: it was only selected, and keeps its unsaved changes.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "drawing"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Open a drawing",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "query_entities",
       "title": "Query entities",
       "description": "Finds the entities of this conversation's drawing that match every filter given, in one space: how many of each type and on each layer, and a page of them (handle, type, layer). Without filters, it gives everything in model space.",
@@ -1876,7 +1971,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1
           },
           "layers": {
@@ -1888,7 +1982,6 @@
             "items": {
               "type": "string"
             },
-            "default": null,
             "minItems": 1
           },
           "block": {
@@ -1897,7 +1990,6 @@
               "string",
               "null"
             ],
-            "default": null,
             "maxLength": 255
           },
           "window": {
@@ -1930,8 +2022,7 @@
               "maxX",
               "maxY"
             ],
-            "additionalProperties": false,
-            "default": null
+            "additionalProperties": false
           },
           "space": {
             "description": "Model (the default), or a layout's name.",
@@ -1939,7 +2030,6 @@
               "string",
               "null"
             ],
-            "default": null,
             "maxLength": 255
           },
           "offset": {
@@ -2046,6 +2136,56 @@
       }
     },
     {
+      "name": "save_drawing",
+      "title": "Save the drawing",
+      "description": "Saves this conversation's drawing, in AutoCAD's current DWG format.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Where to save it, like C:\\Plans\\plan.dwg. Its own file if missing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overwrite": {
+            "description": "Replace an existing file other than its own. Ask the user first.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "The file it was saved to.",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Save the drawing",
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "use_drawing",
       "title": "Use a drawing",
       "description": "Chooses the drawing that this conversation works in: the other tools only use that one. Give drawing only if the user named a drawing that is open in AutoCAD, or asked for the one selected there. Without drawing, it changes nothing. Gives this conversation's drawing and the open drawings.",
@@ -2057,8 +2197,7 @@
             "type": [
               "string",
               "null"
-            ],
-            "default": null
+            ]
           }
         },
         "additionalProperties": false

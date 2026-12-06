@@ -46,12 +46,14 @@ internal static partial class ToolErrors
             "This server is in read-only mode, so nothing was changed. Only the user can turn it off, so tell them.",
         [AuditUnavailable] = "{0} Nothing was changed. Only the user can fix this, so tell them.",
 
-        // SRV-12. TOOL-11 (#63) replaces "Otherwise, ask" with new_drawing, and adds open_drawing.
+        // SRV-12, with TOOL-11's tools.
         [NoDrawing] =
             "{0} If the user named a drawing that is open in AutoCAD, or asked for the one selected there, "
-            + "call use_drawing with its name or \"selected\". Otherwise, ask the user which drawing to use: "
+            + "call use_drawing with its name or \"selected\". If they gave a drawing's file, call open_drawing, "
+            + "and if they asked for a new drawing, call new_drawing. Otherwise, ask the user which drawing to use: "
             + "if you worked in one earlier, ask whether to continue in it.",
-        [NameOf(ErrorCode.DrawingClosed)] = "{0} Ask the user which drawing to use now, then call use_drawing.",
+        [NameOf(ErrorCode.DrawingClosed)] =
+            "{0} Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file.",
 
         // The request may have run.
         [NameOf(ErrorCode.ConnectionLost)] = "{0} " + CheckFirst,

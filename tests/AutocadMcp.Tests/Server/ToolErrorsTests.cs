@@ -31,12 +31,13 @@ public sealed class ToolErrorsTests : IDisposable
         ["drawing_closed"] = (
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done.",
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done. "
-            + "Ask the user which drawing to use now, then call use_drawing."),
+            + "Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file."),
         ["no_drawing"] = (
             "This conversation has no drawing yet, so nothing was done.",
             "This conversation has no drawing yet, so nothing was done. If the user named a drawing that is open in AutoCAD, "
-            + "or asked for the one selected there, call use_drawing with its name or \"selected\". Otherwise, ask the user "
-            + "which drawing to use: if you worked in one earlier, ask whether to continue in it."),
+            + "or asked for the one selected there, call use_drawing with its name or \"selected\". If they gave a drawing's file, call "
+            + "open_drawing, and if they asked for a new drawing, call new_drawing. Otherwise, ask the user which drawing "
+            + "to use: if you worked in one earlier, ask whether to continue in it."),
         ["busy"] = (
             "AutoCAD is busy: a command or a dialog is open, or another request is running. This request did not run.",
             "AutoCAD is busy: a command or a dialog is open, or another request is running. This request did not run. "

@@ -102,6 +102,9 @@ public sealed class EntryPoint : IExtensionApplication
             changesDrawing: false,
             ProtocolJsonContext.Default.NoParams,
             GetDrawingInfo.Create(autocadVersion, locale, pluginVersion));
+        handlers.AddWithoutDrawing(DrawingOpening.Method, ProtocolJsonContext.Default.DrawingOpening, DrawingFiles.Open(handlers.IdOf));
+        handlers.AddWithoutDrawing(DrawingCreation.Method, ProtocolJsonContext.Default.DrawingCreation, DrawingFiles.New(handlers.IdOf));
+        handlers.Add(DrawingSave.Method, changesDrawing: true, ProtocolJsonContext.Default.DrawingSave, DrawingFiles.Save());
         handlers.Add(LayerList.Method, changesDrawing: false, ProtocolJsonContext.Default.LayerListParams, ListLayers.Create());
         handlers.Add(BlockListParams.Method, changesDrawing: false, ProtocolJsonContext.Default.BlockListParams, ListBlocks.Create());
         handlers.Add(BlockImport.Method, changesDrawing: true, ProtocolJsonContext.Default.BlockImport, ImportBlocks.Create());
