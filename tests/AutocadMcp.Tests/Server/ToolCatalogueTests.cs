@@ -276,7 +276,8 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         // Estimated as characters / 4, of what a client sends the model for a direct call: OpenCode
         // sends each name, description and inputSchema, not the title, outputSchema or annotations.
-        // Measured with gpt-oss:20b (LLM-01, #77), 6 tools: about 2 characters per token.
+        // Measured with gpt-oss:20b (LLM-01, #77), 6 tools: 788 tokens for about 1,430 estimated, so about 7
+        // characters per token. The estimate is about twice what that model reads.
         var sent = tools.Sum(tool => tool!["name"]?.GetValue<string>().Length + tool["description"]?.GetValue<string>().Length
             + tool["inputSchema"]?.ToJsonString().Length ?? 0);
         var tokens = (sent + instructions.Length) / 4;
