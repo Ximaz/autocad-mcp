@@ -1154,6 +1154,270 @@
       }
     },
     {
+      "name": "modify_entities",
+      "title": "Modify entities",
+      "description": "Changes entities of this conversation's drawing by handle, up to 100,000 in one call: layer, color, linetype, lineweight, text content, attribute values, and one move, rotation or scaling per item. Each item is done or fails on its own. Entities on locked layers aren't changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The changes, done in this order. Several items can change the same entity.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "description": "The entity's handle, like query_entities gives it.",
+                  "type": "string"
+                },
+                "layer": {
+                  "description": "A layer of the drawing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "color": {
+                  "description": "ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta, white, a color number from 1 to 255, or \"r,g,b\" for a true color.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 20
+                },
+                "linetype": {
+                  "description": "ByLayer, ByBlock or a linetype loaded in the drawing.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 255
+                },
+                "lineweight": {
+                  "description": "ByLayer, ByBlock, Default, or millimeters as text, like \"0.25\".",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 20
+                },
+                "move": {
+                  "description": "Moves it by [dx, dy] or [dx, dy, dz].",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "rotate": {
+                  "description": "Rotates it about center, like ROTATE.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "center": {
+                      "description": "[x, y] or [x, y, z].",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "angle": {
+                      "description": "In degrees, counterclockwise.",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "center",
+                    "angle"
+                  ],
+                  "additionalProperties": false
+                },
+                "scale": {
+                  "description": "Scales it about center, like SCALE.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "center": {
+                      "description": "[x, y] or [x, y, z].",
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "factor": {
+                      "description": "More than 0: 2 doubles its size.",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "center",
+                    "factor"
+                  ],
+                  "additionalProperties": false
+                },
+                "content": {
+                  "description": "TEXT (one line) and MTEXT: the new plain text.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attributes": {
+                  "description": "INSERT: new values for some of its attributes.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100000
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Items whose changes are in the drawing.",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Items that changed nothing, because of an error.",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Items that weren't done, because the call stopped first.",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failedItems": {
+            "description": "The first failed items, with their position in the call, from 0.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "version_mismatch",
+                    "not_ready",
+                    "drawing_closed",
+                    "connection_lost",
+                    "busy",
+                    "timeout",
+                    "cancelled",
+                    "invalid_arguments",
+                    "not_found",
+                    "unknown_method",
+                    "frame_too_large",
+                    "handler_failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "created": {
+            "description": "The first created objects, with the position of their item.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "description": "Problems that didn't stop the tool. Tell the user about them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "ok",
+          "failed",
+          "skipped",
+          "failedItems",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Modify entities",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "query_entities",
       "title": "Query entities",
       "description": "Finds the entities of this conversation's drawing that match every filter given, in one space: how many of each type and on each layer, and a page of them (handle, type, layer). Without filters, it gives everything in model space.",

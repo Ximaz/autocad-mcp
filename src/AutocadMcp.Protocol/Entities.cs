@@ -361,7 +361,7 @@ public sealed record NewEntity
             ?? (Scale is { } scale && (scale.Count != 3 || scale.Contains(0)) ? "scale must be [x, y, z], without 0." : null);
     }
 
-    private static string? Point(string name, IReadOnlyList<double>? point) =>
+    internal static string? Point(string name, IReadOnlyList<double>? point) =>
         point is null or { Count: 2 or 3 } ? null : $"{name} must be [x, y] or [x, y, z].";
 
     private string? VerticesProblem()
@@ -391,6 +391,104 @@ public sealed record NewEntity
 
         return Bulges is { } bulges && bulges.Count != Vertices.Count ? "bulges must have one number per vertex." : null;
     }
+}
+
+/// <summary>The params of modify_entities (TOOL-07): one chunk of the call's items.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityChanges
+{
+    public const string Method = "modify_entities";
+
+    /// <summary>The most items in a call.</summary>
+    public const int MaxItems = 100_000;
+
+    public required IReadOnlyList<EntityChange> Items { get; init; }
+}
+
+/// <summary>
+/// One item of modify_entities: the changes of one entity. The server's tool takes it as it is, so
+/// its descriptions are in the tool's input schema.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EntityChange
+{
+    [Description("The entity's handle, like query_entities gives it.")]
+    public required string Handle { get; init; }
+
+    [Description("A layer of the drawing.")]
+    [MaxLength(255)]
+    public string? Layer { get; init; }
+
+    [Description("ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta, white, a color number from 1 to 255, or \"r,g,b\" for a true color.")]
+    [MaxLength(20)]
+    public string? Color { get; init; }
+
+    [Description("ByLayer, ByBlock or a linetype loaded in the drawing.")]
+    [MaxLength(255)]
+    public string? Linetype { get; init; }
+
+    [Description("ByLayer, ByBlock, Default, or millimeters as text, like \"0.25\".")]
+    [MaxLength(20)]
+    public string? Lineweight { get; init; }
+
+    [Description("Moves it by [dx, dy] or [dx, dy, dz].")]
+    public IReadOnlyList<double>? Move { get; init; }
+
+    [Description("Rotates it about center, like ROTATE.")]
+    public Rotation? Rotate { get; init; }
+
+    [Description("Scales it about center, like SCALE.")]
+    public Scaling? Scale { get; init; }
+
+    [Description("TEXT (one line) and MTEXT: the new plain text.")]
+    public string? Content { get; init; }
+
+    [Description("INSERT: new values for some of its attributes.")]
+    [MinLength(1)]
+    public IReadOnlyList<AttributeValue>? Attributes { get; init; }
+
+    /// <summary>What is wrong with the item, without looking at the drawing, or null.</summary>
+    public string? Problem()
+    {
+        if (!EntityHandle.TryParse(Handle, out _))
+        {
+            return $"\"{Handle}\" isn't a handle. A handle has 1 to 16 hexadecimal digits, like 1F3.";
+        }
+
+        // One at most: in what order to do several would be a guess.
+        var transforms = new object?[] { Move, Rotate, Scale }.Count(transform => transform is not null);
+        if (transforms == 0 && this is { Layer: null, Color: null, Linetype: null, Lineweight: null, Content: null, Attributes: null })
+        {
+            return "Nothing to change: give layer, color, linetype, lineweight, move, rotate, scale, content or attributes.";
+        }
+
+        return (transforms > 1 ? "Give move, rotate and scale in separate items: they are done in the items' order." : null)
+            ?? NewEntity.Point("move", Move) ?? NewEntity.Point("rotate.center", Rotate?.Center) ?? NewEntity.Point("scale.center", Scale?.Center)
+            ?? (Scale?.Factor <= 0 ? "scale.factor must be more than 0." : null)
+            ?? (Content is { } content && string.IsNullOrWhiteSpace(content) ? "content can't be empty." : null);
+    }
+}
+
+/// <summary>A rotation of modify_entities.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record Rotation
+{
+    [Description("[x, y] or [x, y, z].")]
+    public required IReadOnlyList<double> Center { get; init; }
+
+    [Description("In degrees, counterclockwise.")]
+    public required double Angle { get; init; }
+}
+
+/// <summary>A scaling of modify_entities.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record Scaling
+{
+    [Description("[x, y] or [x, y, z].")]
+    public required IReadOnlyList<double> Center { get; init; }
+
+    [Description("More than 0: 2 doubles its size.")]
+    public required double Factor { get; init; }
 }
 
 /// <summary>One attribute value of an INSERT to create.</summary>

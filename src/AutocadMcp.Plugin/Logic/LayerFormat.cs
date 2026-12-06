@@ -10,7 +10,7 @@ internal static class LayerFormat
     private static readonly string[] ColorNames = ["red", "yellow", "green", "cyan", "blue", "magenta", "white"];
 
     // AutoCAD's lineweights, in hundredths of a millimeter.
-    private static readonly int[] LineweightCodes =
+    internal static readonly int[] LineweightCodes =
         [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 
     /// <summary>A layer's or an entity's color, as list_layers and get_entities give it.</summary>

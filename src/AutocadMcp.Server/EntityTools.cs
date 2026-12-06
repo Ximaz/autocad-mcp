@@ -36,15 +36,7 @@ internal static class EntityTools
         bool createMissingLayers = false,
         CancellationToken cancellationToken = default)
     {
-        // Here, so that nothing is created if one item is wrong, and the message gives its position in the call.
-        for (var i = 0; i < items.Count; i++)
-        {
-            if (items[i].Problem() is { } problem)
-            {
-                throw new ToolException(ToolErrors.ValidationFailed, $"items[{i}]: {problem}");
-            }
-        }
-
+        Check(items, item => item.Problem());
         return Results.Summarize(await Autocad.RunBatchAsync(
             call,
             EntityCreation.Method,
@@ -100,6 +92,32 @@ internal static class EntityTools
         }
 
         return Results.Page(rows, offset, handles.Length);
+    }
+
+    [McpServerTool(
+        Name = "modify_entities", Title = "Modify entities", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true)]
+    [Description(
+        "Changes entities of this conversation's drawing by handle, up to 100,000 in one call: layer, color, "
+        + "linetype, lineweight, text content, attribute values, and one move, rotation or scaling per item. "
+        + "Each item is done or fails on its own. Entities on locked layers aren't changed.")]
+    public static async Task<BatchSummary> ModifyEntities(
+        RequestContext<CallToolRequestParams> call,
+        [Description("The changes, done in this order. Several items can change the same entity.")]
+        [MinLength(1)]
+        [MaxLength(EntityChanges.MaxItems)]
+        IReadOnlyList<EntityChange> items,
+        IProgress<ProgressNotificationValue> progress,
+        CancellationToken cancellationToken = default)
+    {
+        Check(items, item => item.Problem());
+        return Results.Summarize(await Autocad.RunBatchAsync(
+            call,
+            EntityChanges.Method,
+            items,
+            chunk => JsonSerializer.SerializeToElement(new EntityChanges { Items = chunk }, ProtocolJsonContext.Default.EntityChanges),
+            progress,
+            cancellationToken));
     }
 
     [McpServerTool(
@@ -173,6 +191,18 @@ internal static class EntityTools
             Note = string.Join(" ", notes.Append(page.Note).OfType<string>()) is { Length: > 0 } note ? note : null,
             Rows = page.Rows,
         });
+    }
+
+    // Before AutoCAD, so that nothing is done if one item is wrong, and the message gives its position in the call.
+    private static void Check<T>(IReadOnlyList<T> items, Func<T, string?> problem)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (problem(items[i]) is { } text)
+            {
+                throw new ToolException(ToolErrors.ValidationFailed, $"items[{i}]: {text}");
+            }
+        }
     }
 
     private static Dictionary<string, int> Largest(IReadOnlyDictionary<string, int> counts) =>

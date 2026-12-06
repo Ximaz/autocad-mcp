@@ -38,7 +38,7 @@ internal static class CreateEntities
 
         if (item.Color is not null && color is null)
         {
-            return Refused($"color must be ByLayer, ByBlock, red, yellow, green, cyan, blue, magenta, white, a number from 1 to 255, or \"r,g,b\" (got \"{item.Color}\").");
+            return Refused(EntityFormat.WrongColor(item.Color));
         }
 
         if (Space(call.Space, database, transaction) is not { } space)
@@ -112,15 +112,9 @@ internal static class CreateEntities
             entity.LayerId = layers[layerName];
         }
 
-        if (color is var (index, red, green, blue))
+        if (color is { } parsed)
         {
-            entity.Color = index switch
-            {
-                256 => Color.FromColorIndex(ColorMethod.ByLayer, 256),
-                0 => Color.FromColorIndex(ColorMethod.ByBlock, 0),
-                { } aci => Color.FromColorIndex(ColorMethod.ByAci, aci),
-                null => Color.FromRgb(red, green, blue),
-            };
+            entity.Color = ToColor(parsed);
         }
 
         if (item.Linetype is { } linetypeName)
@@ -218,7 +212,17 @@ internal static class CreateEntities
         }
     }
 
-    private static Point3d Point(IReadOnlyList<double> point) => new(point[0], point[1], point.Count == 3 ? point[2] : 0);
+    /// <summary>A color that <see cref="EntityFormat.ParseColor"/> gave.</summary>
+    internal static Color ToColor((short? Index, byte Red, byte Green, byte Blue) color) =>
+        color.Index switch
+        {
+            256 => Color.FromColorIndex(ColorMethod.ByLayer, 256),
+            0 => Color.FromColorIndex(ColorMethod.ByBlock, 0),
+            { } aci => Color.FromColorIndex(ColorMethod.ByAci, aci),
+            null => Color.FromRgb(color.Red, color.Green, color.Blue),
+        };
+
+    internal static Point3d Point(IReadOnlyList<double> point) => new(point[0], point[1], point.Count == 3 ? point[2] : 0);
 
     // Like AutoCAD's TEXT command: the current style's height if it has one, or else TEXTSIZE.
     private static double TextHeight(Database database, Transaction transaction) =>

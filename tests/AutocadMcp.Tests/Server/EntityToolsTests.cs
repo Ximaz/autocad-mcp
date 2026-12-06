@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AutocadMcp.Tests.Server;
 
-// TOOL-04 to TOOL-06, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
+// TOOL-04 to TOOL-07, layer 2: the server sends the query to the fake plugin, and shapes its answer (SRV-06).
 public sealed class EntityToolsTests : IAsyncDisposable
 {
     private const int LimitMs = 60_000;
@@ -287,6 +287,63 @@ public sealed class EntityToolsTests : IAsyncDisposable
         Assert.DoesNotContain(received, request => request.Method == EntityCreation.Method);
     }
 
+    [Fact(Timeout = LimitMs)]
+    public async Task modify_entities_sends_the_items_in_chunks_to_the_conversations_drawing_and_sums_up()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+        var items = string.Join(",", Enumerable.Range(0, 1500).Select(i => $$"""{"handle":"{{(i == 1200 ? "DEAD" : (i + 10).ToString("X", System.Globalization.CultureInfo.InvariantCulture))}}","move":[1,0]}"""));
+
+        var answer = await server.SendAsync(Call(3, "modify_entities", $$"""{"items":[{{items}}]}"""), token);
+
+        var requests = received.Where(request => request.Method == EntityChanges.Method).ToList();
+        Assert.Equal([1000, 500], requests.Select(request => request.Params.GetProperty("items").GetArrayLength()));
+        Assert.All(requests, request => Assert.Equal("d1", request.DrawingId));
+        Assert.Equal("""{"handle":"B","move":[1,0]}""", requests[0].Params.GetProperty("items")[1].GetRawText());
+        var summary = answer!["structuredContent"]!;
+        Assert.Equal((1500, 1499, 1, 0), (Int(summary, "total"), Int(summary, "ok"), Int(summary, "failed"), Int(summary, "skipped")));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""[{"index":1200,"code":"not_found","message":"No entity has the handle DEAD, or it was erased."}]"""),
+            summary["failedItems"]));
+        Assert.Empty(summary["created"]!.AsArray());
+        Assert.Null(summary["note"]);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"handle":"2CE"}""", "items[1]: Nothing to change:")]
+    [InlineData("""{"handle":"2CX","layer":"0"}""", "items[1]: \"2CX\" isn't a handle.")]
+    [InlineData("""{"handle":"2CE","move":[1,0],"rotate":{"center":[0,0],"angle":90}}""", "items[1]: Give move, rotate and scale in separate items")]
+    [InlineData("""{"handle":"2CE","scale":{"center":[0,0],"factor":0}}""", "items[1]: scale.factor must be more than 0.")]
+    public async Task An_invalid_change_refuses_the_whole_call_before_reaching_AutoCAD(string item, string expected)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "modify_entities", $$"""{"items":[{"handle":"A","layer":"0"},{{item}}]}"""), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.StartsWith(expected, answer["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain(received, request => request.Method == EntityChanges.Method);
+    }
+
+    [Theory(Timeout = LimitMs)]
+    [InlineData("""{"items":[]}""")]
+    [InlineData("""{"items":[{"layer":"0"}]}""")]
+    [InlineData("""{"items":[{"handle":"2CE","width":1}]}""")]
+    [InlineData("""{"items":[{"handle":"2CE","rotate":{"center":[0,0]}}]}""")]
+    [InlineData("""{"items":[{"handle":"2CE","lineweight":0.25}]}""")]
+    [InlineData("""{"items":[{"handle":"2CE","attributes":[]}]}""")]
+    public async Task modify_entities_refuses_arguments_that_dont_fit_the_schema_before_reaching_AutoCAD(string arguments)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await StartAsync(token);
+
+        var answer = await server.SendAsync(Call(3, "modify_entities", arguments), token);
+
+        Assert.Equal("validation_failed", answer!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain(received, request => request.Method == EntityChanges.Method);
+    }
+
     // Lines from [0, i] to [10, i]. The one at missingAt is on the layer Missing.
     private static string Lines(int count, int missingAt = -1) => string.Join(
         ",",
@@ -313,8 +370,22 @@ public sealed class EntityToolsTests : IAsyncDisposable
     // the first layer, whose handle is their position plus 10, in hexadecimal. get_entities gives
     // the same line for every handle, except DEAD, which isn't in the drawing. create_entities
     // creates every item, except those on the layer Missing, with the handle 1000 + its index.
+    // modify_entities changes every entity, except DEAD.
     private static Response Answer(Request request)
     {
+        if (request.Method == EntityChanges.Method)
+        {
+            var changes = request.Params.Deserialize(ProtocolJsonContext.Default.EntityChanges)!.Items;
+            List<ItemError> failed =
+            [
+                .. changes.Index()
+                    .Where(item => item.Item.Handle == "DEAD")
+                    .Select(item => new ItemError { Index = item.Index, Code = ErrorCode.NotFound, Message = "No entity has the handle DEAD, or it was erased." }),
+            ];
+            var result = new BatchResult { Total = changes.Count, Ok = changes.Count - failed.Count, Skipped = 0, Failed = failed, Created = [] };
+            return new Response { Id = request.Id, Result = JsonSerializer.SerializeToElement(result, ProtocolJsonContext.Default.BatchResult) };
+        }
+
         if (request.Method == EntityCreation.Method)
         {
             var items = request.Params.Deserialize(ProtocolJsonContext.Default.EntityCreation)!.Items;
