@@ -36,7 +36,7 @@ internal static class BlockTools
             throw new ToolException(ToolErrors.ValidationFailed, BlockImport.BothGiven);
         }
 
-        // The schema lets an array of strings have null items.
+        // Arguments refuses null names, but not empty ones.
         if (blocks?.Any(string.IsNullOrEmpty) == true)
         {
             throw new ToolException(ToolErrors.ValidationFailed, BlockImport.EmptyName);

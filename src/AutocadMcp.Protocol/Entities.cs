@@ -29,6 +29,12 @@ public abstract record EntityFilter : IJsonOnDeserialized
     /// <exception cref="JsonException">A value is wrong.</exception>
     protected virtual void OnDeserialized()
     {
+        // The server refuses them, but AutoCAD would fail without saying why.
+        if (Types?.Any(name => name is null) == true || Layers?.Any(name => name is null) == true)
+        {
+            throw new JsonException("types and layers can't have null names.");
+        }
+
         if (Window is { } window && (window.MinX > window.MaxX || window.MinY > window.MaxY))
         {
             throw new JsonException("window: minX and minY must not be more than maxX and maxY.");

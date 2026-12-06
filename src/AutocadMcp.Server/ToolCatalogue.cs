@@ -29,7 +29,24 @@ internal static class ToolCatalogue
     {
         SchemaCreateOptions = new AIJsonSchemaCreateOptions
         {
-            TransformOptions = new AIJsonSchemaTransformOptions { DisallowAdditionalProperties = true },
+            TransformOptions = new AIJsonSchemaTransformOptions
+            {
+                DisallowAdditionalProperties = true,
+
+                // M.E.AI 10.11 gives an optional array's items the array's own "null", so null
+                // names reached AutoCAD. No tool takes null items: Arguments now refuses them.
+                TransformSchemaNode = static (context, node) =>
+                {
+                    if (context.IsCollectionElementSchema
+                        && node["type"] is JsonArray types
+                        && types.Select(type => type?.GetValue<string>()).Where(type => type != "null").ToList() is [var type])
+                    {
+                        node["type"] = type;
+                    }
+
+                    return node;
+                },
+            },
         },
 
         SerializerOptions = ResultOptions(),
