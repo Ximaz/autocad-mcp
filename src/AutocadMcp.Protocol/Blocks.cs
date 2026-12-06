@@ -110,10 +110,7 @@ public sealed record BlockImport : IJsonOnDeserialized
     void IJsonOnDeserialized.OnDeserialized()
     {
         // The server checked it, but the plugin is the one that opens the file (SEC-03).
-        if (!FilePaths.TryNormalize(Path, [FilePaths.Drawing], out _, out var problem))
-        {
-            throw new JsonException(problem);
-        }
+        FileRules.Check(Path, [FilePaths.Drawing]);
 
         if (WholeDrawing && Blocks is not null)
         {
