@@ -70,6 +70,8 @@ public class EntitiesTests
     [InlineData("""{"offset":0,"limit":1,"window":{"minX":2,"minY":0,"maxX":1,"maxY":5}}""", "window: minX and minY must not be more than maxX and maxY.")]
     [InlineData("""{"offset":0,"limit":1,"window":{"minX":0,"minY":6,"maxX":1,"maxY":5}}""", "window: minX and minY must not be more than maxX and maxY.")]
     [InlineData("""{"offset":0,"limit":1,"window":{"minX":0,"minY":0,"maxX":1}}""", "maxY")]
+    [InlineData("""{"offset":0,"limit":1,"types":["LINE",null]}""", "types and layers can't have null names.")]
+    [InlineData("""{"offset":0,"limit":1,"layers":[null]}""", "types and layers can't have null names.")]
     [InlineData("""{"offset":0,"limit":1,"window":{"minX":0,"minY":0,"maxX":1,"maxY":1,"mode":"inside"}}""", "mode")]
     [InlineData("""{"offset":0,"limit":1,"layer":"0"}""", "layer")]
     public void The_plugin_refuses_params_out_of_range_or_unknown(string json, string expected)
@@ -320,6 +322,7 @@ public class EntitiesTests
 
     [Theory]
     [InlineData("""{"expectedCount":1,"window":{"minX":10,"minY":0,"maxX":0,"maxY":5}}""", "window: minX and minY must not be more than maxX and maxY.")]
+    [InlineData("""{"expectedCount":1,"layers":[null]}""", "types and layers can't have null names.")]
     [InlineData("""{"expectedCount":1,"offset":0}""", "offset")]
     [InlineData("""{"types":["LINE"]}""", "expectedCount")]
     public void The_plugin_refuses_match_params_that_are_wrong_or_unknown(string json, string expected)
