@@ -113,6 +113,13 @@ doesn't change your OpenCode settings: follow the steps at the top of the templa
 5. The answer names your drawing, its units and what it contains. `MCPSTATUS` now shows
    `Connected servers: 1`.
 
+## Saving your work
+
+The assistant never saves your drawings. It can write a copy of the drawing it works in to a new
+file (`autocad_save_copy`), but never replaces a file that already exists. The drawing itself stays
+unsaved: AutoCAD still marks it as changed, and asks whether to save it when you close it. Save it
+yourself, as usual.
+
 ## Choose what the assistant may do
 
 OpenCode names each tool `autocad_<tool>`, for example `autocad_get_drawing_info`. With the

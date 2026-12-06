@@ -101,26 +101,20 @@ internal static class DrawingTools
     }
 
     [McpServerTool(
-        Name = "save_drawing", Title = "Save the drawing", ReadOnly = false, Destructive = true, Idempotent = true,
+        Name = "save_copy", Title = "Save a copy", ReadOnly = false, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true)]
-    [Description("Saves this conversation's drawing, in AutoCAD's current DWG format.")]
-    public static async Task<SavedDrawing> SaveDrawing(
+    [Description("Writes a copy of this conversation's drawing to a new file, in AutoCAD's current DWG format. "
+        + "The drawing itself isn't saved: only the user saves it, in AutoCAD.")]
+    public static async Task<SavedCopy> SaveCopy(
         RequestContext<CallToolRequestParams> call,
-        [Description("Where to save it, like C:\\Plans\\plan.dwg. Its own file if missing.")]
-        string? path = null,
-        [Description("Replace an existing file other than its own. Ask the user first.")]
-        bool overwrite = false,
+        [Description("The new file's full path, ending with .dwg, as the user gave it. An existing file is refused.")]
+        string path,
         CancellationToken cancellationToken = default)
     {
-        // Its own file isn't checked: the user chose the drawing (use_drawing), or it was opened with a checked path.
-        var parameters = new DrawingSave
-        {
-            Path = path is null ? null : FilePolicy.Check(path, [FilePaths.Drawing], AllowedFolders(call)),
-            Overwrite = overwrite,
-        };
+        var parameters = new DrawingCopy { Path = FilePolicy.Check(path, [FilePaths.Drawing], AllowedFolders(call)) };
         var result = await Autocad.RunAsync(
-            call, DrawingSave.Method, JsonSerializer.SerializeToElement(parameters, ProtocolJsonContext.Default.DrawingSave), cancellationToken);
-        return result.Deserialize(ProtocolJsonContext.Default.SavedDrawing)
+            call, DrawingCopy.Method, JsonSerializer.SerializeToElement(parameters, ProtocolJsonContext.Default.DrawingCopy), cancellationToken);
+        return result.Deserialize(ProtocolJsonContext.Default.SavedCopy)
             ?? throw new InvalidOperationException("The plugin's result is null.");
     }
 
@@ -152,7 +146,7 @@ internal static class DrawingTools
                 found.Count == 0
                     ? $"No open drawing is named \"{wanted}\". "
                         + (open.Count == 0 ? "No drawing is open in AutoCAD." : $"The open drawings are: {string.Join(", ", open.Select(listed => listed.Name))}.")
-                        + " If the drawing the user wants isn't open, ask them for its full path, then call open_drawing."
+                        + " If the drawing the user wants isn't open, ask them whether to open it."
                     : $"Several open drawings are named \"{wanted}\": {string.Join(", ", found.Select(listed => listed.Name))}. "
                         + "Give the full path of the one the user wants.");
     }

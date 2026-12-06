@@ -138,7 +138,7 @@ public sealed class DrawingToolsTests : IAsyncDisposable
         Assert.Equal(["validation_failed", "validation_failed", "validation_failed"], new[] { unknown, several, closed }.Select(Code));
         Assert.Equal(
             """No open drawing is named "Z". The open drawings are: C:\Plans\A.dwg, Drawing1.dwg, D:/Old/A.dwg. """
-            + "If the drawing the user wants isn't open, ask them for its full path, then call open_drawing. Correct the arguments, then try again.",
+            + "If the drawing the user wants isn't open, ask them whether to open it. Correct the arguments, then try again.",
             Text(unknown));
         Assert.Equal(
             """Several open drawings are named "A.dwg": C:\Plans\A.dwg, D:/Old/A.dwg. """
@@ -195,7 +195,7 @@ public sealed class DrawingToolsTests : IAsyncDisposable
         Assert.Equal("drawing_closed", Code(refused));
         Assert.Equal(
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done. "
-            + "Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file.",
+            + "Ask the user which drawing to use now, then call use_drawing.",
             Text(refused));
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse("""{"drawing":"C:\\Plans\\A.dwg","closed":true,"openDrawings":[{"name":"Drawing1.dwg","active":true}]}"""),
@@ -247,23 +247,19 @@ public sealed class DrawingToolsTests : IAsyncDisposable
     }
 
     [Fact(Timeout = LimitMs)]
-    public async Task save_drawing_saves_the_conversations_drawing_and_sends_the_path_and_overwrite()
+    public async Task save_copy_sends_the_path_in_normal_form_for_the_conversations_drawing()
     {
         var token = TestContext.Current.CancellationToken;
         await using var server = await StartAsync(token);
 
-        var refused = (await server.SendAsync(Call(2, "save_drawing"), token))!;
+        var refused = (await server.SendAsync(Call(2, "save_copy", """{"path":"C:\\Plans\\B.dwg"}"""), token))!;
         Assert.Empty(received);
         await server.SendAsync(Call(3, "use_drawing", Choose("A")), token);
-        var saved = (await server.SendAsync(Call(4, "save_drawing"), token))!;
-        var ownRequest = received.Last();
-        var copied = (await server.SendAsync(Call(5, "save_drawing", """{"path":"C:/Plans/B.dwg","overwrite":true}"""), token))!;
-        var copyRequest = received.Last();
+        var copied = (await server.SendAsync(Call(4, "save_copy", """{"path":"c:/Plans/./B.dwg"}"""), token))!;
+        var request = received.Last();
 
         Assert.Equal("no_drawing", Code(refused));
-        Assert.Equal((DrawingSave.Method, """{"overwrite":false}""", A.Id), (ownRequest.Method, ownRequest.Params.GetRawText(), ownRequest.DrawingId));
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"path":"C:\\Plans\\A.dwg"}"""), saved["structuredContent"]));
-        Assert.Equal("""{"path":"C:\\Plans\\B.dwg","overwrite":true}""", copyRequest.Params.GetRawText());
+        Assert.Equal((DrawingCopy.Method, """{"path":"C:\\Plans\\B.dwg"}""", A.Id), (request.Method, request.Params.GetRawText(), request.DrawingId));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"path":"C:\\Plans\\B.dwg"}"""), copied["structuredContent"]));
     }
 
@@ -275,9 +271,10 @@ public sealed class DrawingToolsTests : IAsyncDisposable
     [InlineData("open_drawing", """{}""")]
     [InlineData("new_drawing", """{"template":"C:\\Gabarits\\iso.dxf"}""")]
     [InlineData("new_drawing", """{"template":"C:\\Gabarits\\..\\..\\iso.dwt"}""")]
-    [InlineData("save_drawing", """{"path":"C:\\Plans\\B.dwt"}""")]
-    [InlineData("save_drawing", """{"path":"C:\\Plans\\B.dwg","overwrite":"yes"}""")]
-    [InlineData("save_drawing", """{"path":"\\\\server\\share\\B.dwg"}""")]
+    [InlineData("save_copy", """{"path":"C:\\Plans\\B.dwt"}""")]
+    [InlineData("save_copy", """{"path":"C:\\Plans\\B.dwg","overwrite":true}""")]
+    [InlineData("save_copy", """{"path":"\\\\server\\share\\B.dwg"}""")]
+    [InlineData("save_copy", """{}""")]
     public async Task Paths_that_break_the_rules_are_refused_before_reaching_AutoCAD(string tool, string arguments)
     {
         var token = TestContext.Current.CancellationToken;
@@ -302,16 +299,16 @@ public sealed class DrawingToolsTests : IAsyncDisposable
         {
             (await server.SendAsync(Call(3, "open_drawing", """{"path":"C:\\Plans\\C.dwg"}"""), token))!,
             (await server.SendAsync(Call(4, "new_drawing", """{"template":"C:\\Gabarits\\iso.dwt"}"""), token))!,
-            (await server.SendAsync(Call(5, "save_drawing", """{"path":"C:\\Plans\\B.dwg"}"""), token))!,
+            (await server.SendAsync(Call(5, "save_copy", """{"path":"C:\\Plans\\B.dwg"}"""), token))!,
         };
-        var inside = (await server.SendAsync(Call(6, "save_drawing", """{"path":"d:\\plans\\B.dwg"}"""), token))!;
+        var inside = (await server.SendAsync(Call(6, "save_copy", """{"path":"d:\\plans\\B.dwg"}"""), token))!;
 
         Assert.Equal(
             "C:\\Plans\\C.dwg isn't in a folder that this server may use: D:\\Plans. Correct the arguments, then try again.",
             Text(refused[0]));
         Assert.All(refused, answer => Assert.Equal("validation_failed", Code(answer)));
         Assert.Null(inside["isError"]);
-        Assert.Equal([DrawingList.Method, DrawingSave.Method], received.Select(request => request.Method));
+        Assert.Equal([DrawingList.Method, DrawingCopy.Method], received.Select(request => request.Method));
     }
 
     // Like the real plugin: an open drawing is only selected, and another one is added.
@@ -374,12 +371,11 @@ public sealed class DrawingToolsTests : IAsyncDisposable
                     },
                     DrawingOpening.Method => Opened(request, request.Params.GetProperty("path").GetString()!),
                     DrawingCreation.Method => Opened(request, "Drawing2.dwg"),
-                    DrawingSave.Method when open.Any(drawing => drawing.Id == request.DrawingId) => new Response
+                    DrawingCopy.Method when open.Any(drawing => drawing.Id == request.DrawingId) => new Response
                     {
                         Id = request.Id,
                         Result = JsonSerializer.SerializeToElement(
-                            new SavedDrawing { Path = request.Params.TryGetProperty("path", out var path) ? path.GetString()! : A.Name },
-                            ProtocolJsonContext.Default.SavedDrawing),
+                            new SavedCopy { Path = request.Params.GetProperty("path").GetString()! }, ProtocolJsonContext.Default.SavedCopy),
                     },
                     _ => Response.Failure(request.Id, ErrorCode.DrawingClosed, "The request's drawing isn't open in AutoCAD."),
                 });

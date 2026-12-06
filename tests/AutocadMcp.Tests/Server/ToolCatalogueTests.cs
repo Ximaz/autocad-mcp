@@ -54,7 +54,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         Assert.Empty(Problems(answers[0], answers[1]));
         Assert.Equal(ToolCatalogue.Instructions, answers[0]["instructions"]?.GetValue<string>());
-        Assert.Equal(["create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_drawing", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_copy", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -95,7 +95,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
 
         // The sample tools are never sent to the model: the real catalogue's test checks the budget.
         Assert.DoesNotContain(Problems(answers[0], answers[1]), problem => !problem.StartsWith("The tools and instructions use about", StringComparison.Ordinal));
-        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_drawing", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_copy", "use_drawing"], Names(answers[1]));
     }
 
     [Fact(Timeout = LimitMs)]
@@ -112,7 +112,7 @@ public sealed partial class ToolCatalogueTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal(JsonValueKind.False, answers[0]["capabilities"]?["tools"]?["listChanged"]?.GetValueKind());
-        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_drawing", "use_drawing"], Names(answers[1]));
+        Assert.Equal(["a_tool", "b_tool", "create_entities", "delete_entities", "get_drawing_info", "get_entities", "import_blocks", "list_blocks", "list_layers", "manage_layers", "modify_entities", "new_drawing", "open_drawing", "query_entities", "save_copy", "use_drawing"], Names(answers[1]));
         Assert.Null(answers[1]["ttlMs"]);
         Assert.Null(answers[1]["cacheScope"]);
     }

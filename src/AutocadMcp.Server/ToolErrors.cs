@@ -52,8 +52,7 @@ internal static partial class ToolErrors
             + "call use_drawing with its name or \"selected\". If they asked to open a file, call open_drawing. "
             + "Otherwise, call new_drawing, unless you worked in a drawing earlier in this conversation: then ask "
             + "the user whether to continue in it.",
-        [NameOf(ErrorCode.DrawingClosed)] =
-            "{0} Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file.",
+        [NameOf(ErrorCode.DrawingClosed)] = "{0} Ask the user which drawing to use now, then call use_drawing.",
 
         // The request may have run.
         [NameOf(ErrorCode.ConnectionLost)] = "{0} " + CheckFirst,

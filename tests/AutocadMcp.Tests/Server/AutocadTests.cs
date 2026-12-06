@@ -282,7 +282,7 @@ public sealed class AutocadTests : IAsyncDisposable
         Assert.True(answer!["isError"]!.GetValue<bool>());
         Assert.Equal(
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD. Of the 5000 items, "
-            + "2000 were done, 0 failed, and 3000 were not done. Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file.",
+            + "2000 were done, 0 failed, and 3000 were not done. Ask the user which drawing to use now, then call use_drawing.",
             Text(answer));
         var error = answer["_meta"]![ToolErrors.MetaKey]!;
         Assert.Equal("drawing_closed", error["code"]!.GetValue<string>());

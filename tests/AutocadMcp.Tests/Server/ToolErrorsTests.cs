@@ -31,7 +31,7 @@ public sealed class ToolErrorsTests : IDisposable
         ["drawing_closed"] = (
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done.",
             @"The drawing C:\Plans\A.dwg, which this conversation works in, was closed in AutoCAD, so nothing was done. "
-            + "Ask the user which drawing to use now, then call use_drawing, or open_drawing for a file."),
+            + "Ask the user which drawing to use now, then call use_drawing."),
         ["no_drawing"] = (
             "This conversation has no drawing yet, so nothing was done.",
             "This conversation has no drawing yet, so nothing was done. If the user named a drawing that is open in AutoCAD, "

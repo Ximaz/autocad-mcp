@@ -2136,32 +2136,27 @@
       }
     },
     {
-      "name": "save_drawing",
-      "title": "Save the drawing",
-      "description": "Saves this conversation's drawing, in AutoCAD's current DWG format.",
+      "name": "save_copy",
+      "title": "Save a copy",
+      "description": "Writes a copy of this conversation's drawing to a new file, in AutoCAD's current DWG format. The drawing itself isn't saved: only the user saves it, in AutoCAD.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
-            "description": "Where to save it, like C:\\Plans\\plan.dwg. Its own file if missing.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "overwrite": {
-            "description": "Replace an existing file other than its own. Ask the user first.",
-            "type": "boolean",
-            "default": false
+            "description": "The new file's full path, ending with .dwg, as the user gave it. An existing file is refused.",
+            "type": "string"
           }
         },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
         "properties": {
           "path": {
-            "description": "The file it was saved to.",
+            "description": "The new file.",
             "type": "string"
           },
           "warnings": {
@@ -2178,8 +2173,8 @@
         "additionalProperties": false
       },
       "annotations": {
-        "title": "Save the drawing",
-        "destructiveHint": true,
+        "title": "Save a copy",
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false

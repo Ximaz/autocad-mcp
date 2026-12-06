@@ -67,7 +67,7 @@ internal static class ToolCatalogue
         Tool(typeof(DrawingTools), nameof(DrawingTools.GetDrawingInfo)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.NewDrawing)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.OpenDrawing)),
-        Tool(typeof(DrawingTools), nameof(DrawingTools.SaveDrawing)),
+        Tool(typeof(DrawingTools), nameof(DrawingTools.SaveCopy)),
         Tool(typeof(DrawingTools), nameof(DrawingTools.UseDrawing)),
         Tool(typeof(EntityTools), nameof(EntityTools.CreateEntities)),
         Tool(typeof(EntityTools), nameof(EntityTools.DeleteEntities)),

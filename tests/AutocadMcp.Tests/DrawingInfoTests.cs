@@ -121,22 +121,20 @@ public class DrawingInfoTests
             """{"path":"C:\\Plans\\A.dwg"}""",
             """{"template":"C:\\Gabarits\\iso.dwt"}""",
             """{}""",
-            """{"path":"C:\\Plans\\B.dwg","overwrite":true}""",
-            """{"overwrite":false}""",
+            """{"path":"C:\\Plans\\B.dwg"}""",
             """{"id":"d1","name":"C:\\Plans\\A.dwg","alreadyOpen":true}""",
             """{"id":"d2","name":"Drawing1.dwg"}""",
-            """{"path":"C:\\Plans\\B.dwg"}""",
+            """{"path":"C:\\Plans\\C.dwg"}""",
         ];
         string[] written =
         [
             JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[0], ProtocolJsonContext.Default.DrawingOpening)!, ProtocolJsonContext.Default.DrawingOpening),
             JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[1], ProtocolJsonContext.Default.DrawingCreation)!, ProtocolJsonContext.Default.DrawingCreation),
             JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[2], ProtocolJsonContext.Default.DrawingCreation)!, ProtocolJsonContext.Default.DrawingCreation),
-            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[3], ProtocolJsonContext.Default.DrawingSave)!, ProtocolJsonContext.Default.DrawingSave),
-            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[4], ProtocolJsonContext.Default.DrawingSave)!, ProtocolJsonContext.Default.DrawingSave),
+            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[3], ProtocolJsonContext.Default.DrawingCopy)!, ProtocolJsonContext.Default.DrawingCopy),
+            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[4], ProtocolJsonContext.Default.OpenedDrawing)!, ProtocolJsonContext.Default.OpenedDrawing),
             JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[5], ProtocolJsonContext.Default.OpenedDrawing)!, ProtocolJsonContext.Default.OpenedDrawing),
-            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[6], ProtocolJsonContext.Default.OpenedDrawing)!, ProtocolJsonContext.Default.OpenedDrawing),
-            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[7], ProtocolJsonContext.Default.SavedDrawing)!, ProtocolJsonContext.Default.SavedDrawing),
+            JsonSerializer.Serialize(JsonSerializer.Deserialize(samples[6], ProtocolJsonContext.Default.SavedCopy)!, ProtocolJsonContext.Default.SavedCopy),
         ];
 
         Assert.Equal(samples, written);
@@ -151,16 +149,17 @@ public class DrawingInfoTests
     [InlineData("new", """{"template":"C:\\Gabarits\\iso.dxf"}""", "must be a file ending with .dwt or .dwg.")]
     [InlineData("new", """{"template":"\\\\?\\C:\\iso.dwt"}""", "is a device path.")]
     [InlineData("new", """{"template":"C:\\iso.dwt","units":"mm"}""", "units")]
-    [InlineData("save", """{"path":"C:\\Plans\\B.dwt","overwrite":false}""", "must be a file ending with .dwg.")]
-    [InlineData("save", """{"path":"Plans\\B.dwg","overwrite":false}""", "isn't a full path.")]
-    [InlineData("save", """{"path":"C:\\Plans\\B.dwg"}""", "overwrite")]
+    [InlineData("copy", """{"path":"C:\\Plans\\B.dwt"}""", "must be a file ending with .dwg.")]
+    [InlineData("copy", """{"path":"Plans\\B.dwg"}""", "isn't a full path.")]
+    [InlineData("copy", """{"path":null}""", "path must not be null.")]
+    [InlineData("copy", """{"path":"C:\\Plans\\B.dwg","overwrite":true}""", "overwrite")]
     public void The_plugin_refuses_bad_paths_and_unknown_or_missing_fields(string method, string json, string expected)
     {
         var error = Assert.Throws<JsonException>(() => _ = method switch
         {
             "open" => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.DrawingOpening) as object,
             "new" => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.DrawingCreation),
-            _ => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.DrawingSave),
+            _ => JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.DrawingCopy),
         });
 
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
@@ -174,29 +173,18 @@ public class DrawingInfoTests
         Assert.Equal(@"C:\Gabarits\cartouche.dwg", creation?.Template);
     }
 
-    // A.dwg, B.dwg and C.dwg exist, and C.dwg is open as another drawing.
+    // A.dwg, the drawing's own file when it has one, and B.dwg exist. Gone.dwg was deleted while open.
     [Theory]
-    [InlineData(null, null, false, false, "This drawing was never saved: ask the user where to save it, then give that path.")]
-    [InlineData(null, @"C:\Plans\New.dwg", false, false, null)]
-    [InlineData(@"C:\Plans\A.dwg", null, false, false, null)]
-    [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", false, false, null)]
-    [InlineData(@"C:\Plans\A.dwg", null, true, false, @"C:\Plans\A.dwg is open read-only in AutoCAD: to save a copy, ask the user for another path.")]
-    [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", true, true, @"c:\plans\a.DWG is open read-only in AutoCAD: to save a copy, ask the user for another path.")]
-    [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\New.dwg", true, false, null)]
-    [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", false, false, @"C:\Plans\B.dwg already exists. To replace it, ask the user first, then give overwrite: true.")]
-    [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", false, true, null)]
-    [InlineData(null, @"C:\Plans\C.dwg", false, true, @"C:\Plans\C.dwg is open in AutoCAD as another drawing: ask the user for another path.")]
-
-    // A second copy of a drawing that is open is read-only in AutoCAD. The first one can still save.
-    [InlineData(@"C:\Plans\C.dwg", null, false, false, null)]
-    public void Save_refuses_read_only_drawings_existing_files_without_overwrite_and_other_open_drawings(
-        string? own, string? path, bool readOnly, bool overwrite, string? expected)
+    [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\New.dwg", null)]
+    [InlineData(null, @"C:\Plans\New.dwg", null)]
+    [InlineData(@"C:\Plans\A.dwg", @"c:\plans\a.DWG", @"c:\plans\a.DWG is this drawing's own file. Only the user saves the drawing itself, in AutoCAD: tell them.")]
+    [InlineData(@"C:\Plans\Gone.dwg", @"C:\Plans\Gone.dwg", @"C:\Plans\Gone.dwg is this drawing's own file. Only the user saves the drawing itself, in AutoCAD: tell them.")]
+    [InlineData(@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", @"C:\Plans\B.dwg already exists, and a copy never replaces a file. Ask the user for another name.")]
+    [InlineData(null, @"c:\plans\b.DWG", @"c:\plans\b.DWG already exists, and a copy never replaces a file. Ask the user for another name.")]
+    public void A_copy_never_goes_to_the_drawings_own_file_or_replaces_one(string? own, string path, string? expected)
     {
-        string[] existing = [@"C:\Plans\A.dwg", @"C:\Plans\B.dwg", @"C:\Plans\C.dwg"];
-        var save = new DrawingSave { Path = path, Overwrite = overwrite };
+        string[] existing = [@"C:\Plans\A.dwg", @"C:\Plans\B.dwg"];
 
-        Assert.Equal(
-            expected,
-            save.Problem(own, readOnly, file => existing.Contains(file, StringComparer.OrdinalIgnoreCase), file => file == @"C:\Plans\C.dwg"));
+        Assert.Equal(expected, new DrawingCopy { Path = path }.Problem(own, file => existing.Contains(file, StringComparer.OrdinalIgnoreCase)));
     }
 }

@@ -9,7 +9,7 @@ using AutocadMcp.Protocol;
 namespace AutocadMcp.Plugin.Handlers;
 
 /// <summary>
-/// The open_drawing, new_drawing and save_drawing methods (TOOL-11). The first two run in AutoCAD's
+/// The open_drawing, new_drawing and save_copy methods (TOOL-11). The first two run in AutoCAD's
 /// application context, where requests run (see the Idle event in EntryPoint), and AutoCAD selects
 /// the drawing they open. Closing a drawing needs AcMgd, so there is no close_drawing.
 /// </summary>
@@ -45,32 +45,23 @@ internal static class DrawingFiles
             return Added(requestId, idOf, () => Application.DocumentManager.AppContextNewDocument(chosen), "AutoCAD didn't create a drawing.");
         };
 
-    // In the current DWG format, like AutoCAD's SAVE. Saving over a file keeps the old one as .bak.
-    public static Handler<DrawingSave, Document> Save() =>
+    // In the current DWG format. Locked: AutoCAD needs it to save.
+    // ponytail: Database.SaveAs, not AutoCAD's SAVEAS, so the drawing stays unsaved in AutoCAD. Seen
+    // on the VM: a drawing never saved then takes the copy's name. SAVEAS would need the command
+    // context, and selects the drawing.
+    public static Handler<DrawingCopy, Document> Copy() =>
         (parameters, context) =>
         {
-            var document = context.Drawing;
-            var own = OwnPath(document);
-            var others = Application.DocumentManager.Cast<Document>()
-                .Where(other => !other.Equals(document))
-                .Select(OwnPath)
-                .ToList();
-            if (parameters.Problem(
-                own,
-                document.IsReadOnly,
-                File.Exists,
-                path => others.Contains(path, StringComparer.OrdinalIgnoreCase)) is { } problem)
+            if (parameters.Problem(OwnPath(context.Drawing), File.Exists) is { } problem)
             {
                 return Response.Failure(context.RequestId, ErrorCode.InvalidArguments, problem);
             }
 
-            var target = parameters.Path ?? own!;
-            var database = document.Database;
-            database.SaveAs(target, true, DwgVersion.Current, database.SecurityParameters);
+            context.Drawing.Database.SaveAs(parameters.Path, DwgVersion.Current);
             return new Response
             {
                 Id = context.RequestId,
-                Result = JsonSerializer.SerializeToElement(new SavedDrawing { Path = target }, ProtocolJsonContext.Default.SavedDrawing),
+                Result = JsonSerializer.SerializeToElement(new SavedCopy { Path = parameters.Path }, ProtocolJsonContext.Default.SavedCopy),
             };
         };
 

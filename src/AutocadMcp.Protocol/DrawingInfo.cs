@@ -120,10 +120,8 @@ public sealed record DrawingOpening : IJsonOnDeserialized
     /// <summary>A full path (SEC-03).</summary>
     public required string Path { get; init; }
 
-    // The server checked it, but the plugin is the one that opens the file (SEC-03). "required"
-    // lets null in, and .NET 8 calls this before it checks that path is there.
-    void IJsonOnDeserialized.OnDeserialized() =>
-        FileRules.Check(Path ?? throw new JsonException("path must not be null."), [FilePaths.Drawing]);
+    // The server checked it, but the plugin is the one that opens the file (SEC-03).
+    void IJsonOnDeserialized.OnDeserialized() => FileRules.Check(Path, [FilePaths.Drawing]);
 }
 
 /// <summary>
@@ -160,60 +158,46 @@ public sealed record OpenedDrawing
     public bool? AlreadyOpen { get; init; }
 }
 
-/// <summary>The params of save_drawing (TOOL-11).</summary>
+/// <summary>
+/// The params of save_copy (TOOL-11): writes a copy of the drawing to a new file. The drawing
+/// itself isn't saved: only the user saves it, in AutoCAD.
+/// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record DrawingSave : IJsonOnDeserialized
+public sealed record DrawingCopy : IJsonOnDeserialized
 {
-    public const string Method = "save_drawing";
+    public const string Method = "save_copy";
 
-    /// <summary>A full path (SEC-03), or null for the drawing's own file.</summary>
-    public string? Path { get; init; }
+    /// <summary>A full path (SEC-03).</summary>
+    public required string Path { get; init; }
 
-    /// <summary>Replaces an existing file that isn't the drawing's own.</summary>
-    public required bool Overwrite { get; init; }
-
-    /// <summary>The rules of save_drawing, apart from AutoCAD: why it can't save there, or null.</summary>
+    /// <summary>Why the copy can't be written there, or null. Apart from AutoCAD, so it is tested.</summary>
     /// <param name="ownPath">The drawing's file in normal form, or null if it was never saved.</param>
-    /// <param name="readOnly">True if AutoCAD opened the drawing read-only.</param>
     /// <param name="exists">Says if a file exists.</param>
-    /// <param name="openElsewhere">Says if another drawing open in AutoCAD has this file.</param>
-    public string? Problem(string? ownPath, bool readOnly, Func<string, bool> exists, Func<string, bool> openElsewhere)
+    public string? Problem(string? ownPath, Func<string, bool> exists)
     {
         ArgumentNullException.ThrowIfNull(exists);
-        ArgumentNullException.ThrowIfNull(openElsewhere);
-        if ((Path ?? ownPath) is not { } target)
-        {
-            return "This drawing was never saved: ask the user where to save it, then give that path.";
-        }
-
-        var own = target.Equals(ownPath, StringComparison.OrdinalIgnoreCase);
-        return own && readOnly ? $"{target} is open read-only in AutoCAD: to save a copy, ask the user for another path."
-            : !own && openElsewhere(target) ? $"{target} is open in AutoCAD as another drawing: ask the user for another path."
-            : !own && !Overwrite && exists(target) ? $"{target} already exists. To replace it, ask the user first, then give overwrite: true."
+        return Path.Equals(ownPath, StringComparison.OrdinalIgnoreCase)
+            ? $"{Path} is this drawing's own file. Only the user saves the drawing itself, in AutoCAD: tell them."
+            : exists(Path) ? $"{Path} already exists, and a copy never replaces a file. Ask the user for another name."
             : null;
     }
 
-    void IJsonOnDeserialized.OnDeserialized()
-    {
-        if (Path is not null)
-        {
-            FileRules.Check(Path, [FilePaths.Drawing]);
-        }
-    }
+    void IJsonOnDeserialized.OnDeserialized() => FileRules.Check(Path, [FilePaths.Drawing]);
 }
 
-/// <summary>The result of save_drawing. The server gives it to the model as it is.</summary>
-public sealed record SavedDrawing
+/// <summary>The result of save_copy. The server gives it to the model as it is.</summary>
+public sealed record SavedCopy
 {
-    [Description("The file it was saved to.")]
+    [Description("The new file.")]
     public required string Path { get; init; }
 }
 
 internal static class FileRules
 {
-    public static void Check(string path, IReadOnlyList<string> extensions)
+    // "required" lets null in, and .NET 8 calls OnDeserialized before it checks that path is there.
+    public static void Check(string? path, IReadOnlyList<string> extensions)
     {
-        if (!FilePaths.TryNormalize(path, extensions, out _, out var problem))
+        if (!FilePaths.TryNormalize(path ?? throw new JsonException("path must not be null."), extensions, out _, out var problem))
         {
             throw new JsonException(problem);
         }
