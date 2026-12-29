@@ -1,0 +1,5 @@
+_.NETLOAD "C:\Program Files\autocad-mcp-tests\AutocadMcp.Plugin.dll"
+_.NETLOAD "C:\Program Files\autocad-mcp-tests\AutocadMcp.HeadlessTests.dll"
+MCPTESTS
+_.UNDO 1
+MCPTESTSUNDO

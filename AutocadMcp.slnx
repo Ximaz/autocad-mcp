@@ -5,6 +5,7 @@
     <Project Path="src/AutocadMcp.Server/AutocadMcp.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AutocadMcp.HeadlessTests/AutocadMcp.HeadlessTests.csproj" />
     <Project Path="tests/AutocadMcp.Tests/AutocadMcp.Tests.csproj" />
   </Folder>
 </Solution>

@@ -123,6 +123,14 @@ jobs:
           archive: false
           if-no-files-found: error
           overwrite: true
+      # The headless tests (TST-07), run on a computer with AutoCAD. Never released.
+      - name: Upload the headless tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/autocad-mcp-tests.zip
+          archive: false
+          if-no-files-found: error
+          overwrite: true
       # The attempt number: "Re-run failed jobs" would otherwise reuse the name, and fail.
       - name: Upload the test results and logs
         if: failure()
@@ -163,6 +171,7 @@ jobs:
             ## Before publishing
 
             - [ ] VM smoke test (TST-08, `docs/testing/smoke-test.md`) passed, with its results in the release issue: #
+            - [ ] Headless tests (TST-07, `docs/testing/headless-tests.md`) passed, with their results in the release issue: #
         run: |
           prerelease=false
           if [[ $TAG == *-* ]]; then prerelease=true; fi

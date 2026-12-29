@@ -86,38 +86,10 @@ public sealed class EntryPoint : IExtensionApplication
             ?? throw new InvalidOperationException("AutoCAD's main thread has no SynchronizationContext.");
         var requests = new RequestQueue(
             () => Application.IsQuiescent, () => mainThread.Post(static _ => { }, null));
-        var handlers = new Dispatcher<Document>(
-            requests,
-            () => Application.DocumentManager.MdiActiveDocument,
-            () => Application.DocumentManager.Cast<Document>(),
-            // Each lock is one undo step. Named, so that AutoCAD's undo list shows the assistant's
-            // steps (TOOL-12). A request that takes several steps (PLG-04) is several undo steps:
-            // one lock for the whole request also took in what the user did meanwhile (seen on the VM).
-            static document => document.LockDocument(DocumentLockMode.Write, "AUTOCADMCP", "AutoCAD MCP", true),
-            static document => document.Name,
-            log.Write);
-        pluginVersion = typeof(EntryPoint).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        pluginVersion = Version;
         var autocadVersion = (string)Application.GetSystemVariable("ACADVER");
         var locale = (string)Application.GetSystemVariable("LOCALE");
-        handlers.Add(
-            DrawingInfo.Method,
-            changesDrawing: false,
-            ProtocolJsonContext.Default.NoParams,
-            GetDrawingInfo.Create(autocadVersion, locale, pluginVersion));
-        handlers.AddWithoutDrawing(DrawingOpening.Method, ProtocolJsonContext.Default.DrawingOpening, DrawingFiles.Open(handlers.IdOf));
-        handlers.AddWithoutDrawing(DrawingCreation.Method, ProtocolJsonContext.Default.DrawingCreation, DrawingFiles.New(handlers.IdOf));
-        handlers.Add(DrawingCopy.Method, changesDrawing: true, ProtocolJsonContext.Default.DrawingCopy, DrawingFiles.Copy());
-        handlers.Add(LayerList.Method, changesDrawing: false, ProtocolJsonContext.Default.LayerListParams, ListLayers.Create());
-        handlers.Add(BlockListParams.Method, changesDrawing: false, ProtocolJsonContext.Default.BlockListParams, ListBlocks.Create());
-        handlers.Add(BlockImport.Method, changesDrawing: true, ProtocolJsonContext.Default.BlockImport, ImportBlocks.Create());
-        handlers.Add(EntityDetailsQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityDetailsQuery, GetEntities.Create());
-        handlers.Add(EntityQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityQuery, QueryEntities.Create());
-        handlers.Add(LayerChanges.Method, changesDrawing: true, ProtocolJsonContext.Default.LayerChanges, ManageLayers.Create(log.Write));
-        handlers.Add(EntityCreation.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityCreation, CreateEntities.Create(log.Write));
-        handlers.Add(EntityChanges.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityChanges, ModifyEntities.Create(log.Write));
-        handlers.Add(EntityMatch.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityMatch, MatchEntities.Create());
-        handlers.Add(EntityDeletion.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityDeletion, DeleteEntities.Create(log.Write));
+        var handlers = NewDispatcher(requests, autocadVersion, locale, log.Write);
 
         queue = requests;
         dispatcher = handlers;
@@ -147,6 +119,52 @@ public sealed class EntryPoint : IExtensionApplication
         log.Write($"Listening on {pipeName}.");
     }
 
+    /// <summary>This plugin's version.</summary>
+    internal static string Version => typeof(EntryPoint).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    /// <summary>A dispatcher with every method. The headless tests (TST-07) use it too.</summary>
+    /// <param name="requests">Runs the requests.</param>
+    /// <param name="autocadVersion">ACADVER.</param>
+    /// <param name="locale">LOCALE.</param>
+    /// <param name="log">The plugin's log.</param>
+    internal static Dispatcher<Document> NewDispatcher(
+        RequestQueue requests, string autocadVersion, string locale, Action<string> log)
+    {
+        var handlers = new Dispatcher<Document>(
+            requests,
+            () => Application.DocumentManager.MdiActiveDocument,
+            () => Application.DocumentManager.Cast<Document>(),
+            // Each lock is one undo step. Named, so that AutoCAD's undo list shows the assistant's
+            // steps (TOOL-12). A request that takes several steps (PLG-04) is several undo steps:
+            // one lock for the whole request also took in what the user did meanwhile (seen on the VM).
+            static document => document.LockDocument(DocumentLockMode.Write, "AUTOCADMCP", "AutoCAD MCP", true),
+            static document => document.Name,
+            log);
+        handlers.Add(
+            DrawingInfo.Method,
+            changesDrawing: false,
+            ProtocolJsonContext.Default.NoParams,
+            GetDrawingInfo.Create(autocadVersion, locale, Version));
+        handlers.AddWithoutDrawing(DrawingOpening.Method, ProtocolJsonContext.Default.DrawingOpening, DrawingFiles.Open(handlers.IdOf));
+        handlers.AddWithoutDrawing(DrawingCreation.Method, ProtocolJsonContext.Default.DrawingCreation, DrawingFiles.New(handlers.IdOf));
+        handlers.Add(DrawingCopy.Method, changesDrawing: true, ProtocolJsonContext.Default.DrawingCopy, DrawingFiles.Copy());
+        handlers.Add(LayerList.Method, changesDrawing: false, ProtocolJsonContext.Default.LayerListParams, ListLayers.Create());
+        handlers.Add(BlockListParams.Method, changesDrawing: false, ProtocolJsonContext.Default.BlockListParams, ListBlocks.Create());
+        handlers.Add(BlockImport.Method, changesDrawing: true, ProtocolJsonContext.Default.BlockImport, ImportBlocks.Create());
+        handlers.Add(EntityDetailsQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityDetailsQuery, GetEntities.Create());
+        handlers.Add(EntityQuery.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityQuery, QueryEntities.Create());
+        handlers.Add(LayerChanges.Method, changesDrawing: true, ProtocolJsonContext.Default.LayerChanges, ManageLayers.Create(log));
+        handlers.Add(EntityCreation.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityCreation, CreateEntities.Create(log));
+        handlers.Add(EntityChanges.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityChanges, ModifyEntities.Create(log));
+        handlers.Add(EntityMatch.Method, changesDrawing: false, ProtocolJsonContext.Default.EntityMatch, MatchEntities.Create());
+        handlers.Add(EntityDeletion.Method, changesDrawing: true, ProtocolJsonContext.Default.EntityDeletion, DeleteEntities.Create(log));
+        return handlers;
+    }
+
+    /// <summary>What MCPSTATUS writes. The headless tests (TST-07) check it.</summary>
+    internal static string Status() => loaded?.StatusText() ?? "The autocad-mcp plugin isn't loaded.";
+
     /// <summary>
     /// MCPSTATUS (PLG-06): the plugin's state, for support and smoke tests. It changes nothing.
     /// With only a global name, MCPSTATUS and _MCPSTATUS work in every language of AutoCAD.
@@ -160,7 +178,7 @@ public sealed class EntryPoint : IExtensionApplication
         try
         {
             // WriteMessage formats its text like string.Format: an error message can contain braces.
-            editor?.WriteMessage("\n{0}\n", loaded?.StatusText() ?? "The autocad-mcp plugin isn't loaded.");
+            editor?.WriteMessage("\n{0}\n", Status());
         }
         catch (System.Exception e)
         {
