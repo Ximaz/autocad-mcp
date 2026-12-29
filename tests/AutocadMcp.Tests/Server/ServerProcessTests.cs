@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -317,6 +318,256 @@ public sealed class ServerProcessTests : IAsyncDisposable
         Assert.False(Directory.Exists(logs));
     }
 
+    // TST-03: the failures that matter for bulk work, with the real create_entities.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_100000_item_call_goes_in_100_requests_whose_results_are_put_back_in_place()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        StartPlugin(PipeHostTests.Ack, (request, cancel, progress) =>
+        {
+            if (request.Method != EntityCreation.Method)
+            {
+                return Plugin(request, cancel, progress);
+            }
+
+            Interlocked.Increment(ref requests);
+            return Task.FromResult(Created(request));
+        });
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        var result = (await CallAsync(server, 3, "create_entities", Circles(100_000), token)).GetProperty("structuredContent");
+        server.Refresh();
+        var peak = server.PeakWorkingSet64;
+
+        Assert.Equal(100, Volatile.Read(ref requests));
+        Assert.Equal((100_000, 99_980, 20, 0), Counts(result));
+        Assert.Equal(
+            Enumerable.Range(1, 20).Select(n => (n * 5_000) - 1),
+            result.GetProperty("failedItems").EnumerateArray().Select(item => item.GetProperty("index").GetInt32()));
+        var created = result.GetProperty("created").EnumerateArray()
+            .Select(item => (item.GetProperty("index").GetInt32(), item.GetProperty("handle").GetString()))
+            .ToList();
+        Assert.Equal(Enumerable.Range(0, 50).Select(n => (n * 2_000) + 1_000), created.Select(item => item.Item1));
+        Assert.All(created, item => Assert.Equal(item.Item1, Convert.ToInt32(item.Item2, 16)));
+        Assert.True(peak < 500L * 1024 * 1024, $"The server used up to {peak / (1024 * 1024)} MB.");
+        await CloseAsync(server, token);
+    }
+
+    // The plugin answers the first request, and never the second, but the call may only take 1 s.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_call_that_takes_too_long_is_cancelled_and_says_how_far_it_got()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        StartPlugin(PipeHostTests.Ack, (request, cancel, progress) =>
+            request.Method != EntityCreation.Method ? Plugin(request, cancel, progress)
+            : Interlocked.Increment(ref requests) == 1 ? Task.FromResult(Created(request))
+            : PipeHostTests.Never(cancel));
+        using var server = await StartLegacyAsync(
+            token, (PipeNames.ProcessIdVariable, AutocadId), ("AUTOCAD_MCP_TIMEOUT", "1"));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        var result = await CallAsync(server, 3, "create_entities", Circles(3_000), token);
+
+        Assert.Equal("timeout", Code(result));
+        Assert.Equal(
+            "AutoCAD did not finish within 1 s, so the rest was cancelled. Of the 3000 items, 1000 were done, "
+            + "0 failed, 1000 may have been done, and 1000 were not done. "
+            + "Check the drawing before trying again, so that nothing is done twice.",
+            Text(result));
+        await CloseAsync(server, token);
+    }
+
+    // MCP sends nothing for a cancelled call: the audit log has how far it got.
+    [Fact(Timeout = LimitMs)]
+    public async Task A_call_cancelled_in_the_middle_has_no_answer_and_the_next_call_works()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        var fourth = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartPlugin(PipeHostTests.Ack, (request, cancel, progress) =>
+        {
+            if (request.Method != EntityCreation.Method)
+            {
+                return Plugin(request, cancel, progress);
+            }
+
+            if (Interlocked.Increment(ref requests) < 4)
+            {
+                return Task.FromResult(Created(request));
+            }
+
+            fourth.TrySetResult();
+            return PipeHostTests.Never(cancel);
+        });
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        await server.StandardInput.WriteLineAsync(CallLine(3, "create_entities", Circles(10_000)).AsMemory(), token);
+        await server.StandardInput.FlushAsync(token);
+        await fourth.Task.WaitAsync(token);
+        await server.StandardInput.WriteLineAsync(
+            """{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}""".AsMemory(), token);
+        await server.StandardInput.WriteLineAsync(CallLine(4, "get_drawing_info", "{}").AsMemory(), token);
+        await server.StandardInput.FlushAsync(token);
+        var answers = await ReadAnswersAsync(server, [4], token);
+
+        Assert.DoesNotContain(3, answers.Keys);
+        Assert.False(answers[4].GetProperty("result").TryGetProperty("isError", out _));
+        Assert.Equal(4, Volatile.Read(ref requests));
+        await CloseAsync(server, token);
+        var finished = Assert.Single(
+            AuditTests.ReadAudit(Path.Combine(parent, "audit")),
+            line => line["event"]!.GetValue<string>() == "finished" && line["tool"]!.GetValue<string>() == "create_entities");
+        Assert.Equal("cancelled", finished["outcome"]!.GetValue<string>());
+        Assert.Equal("""{"total":10000,"ok":3000,"failed":1000,"skipped":6000}""", finished["items"]!.ToJsonString());
+    }
+
+    // The plugin closes the connection without answering the 6th request, like a crash. The next
+    // requests of the call fail, as AutoCAD isn't there any more.
+    [Fact(Timeout = LimitMs)]
+    public async Task When_AutoCAD_stops_in_the_middle_of_a_call_the_server_keeps_running_and_finds_it_again()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var requests = 0;
+        var crashed = RawPluginAsync(
+            request => request.Method != EntityCreation.Method ? Frame(Answer(request))
+                : ++requests < 6 ? Frame(Created(request))
+                : null,
+            token);
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        var result = (await CallAsync(server, 3, "create_entities", Circles(10_000), token)).GetProperty("structuredContent");
+        await crashed;
+        StartPlugin(PipeHostTests.Ack, Plugin);
+        var again = await CallAsync(server, 4, "get_drawing_info", "{}", token);
+
+        // Item 4999 failed on its own, before.
+        Assert.Equal((10_000, 4_999, 5_001, 0), Counts(result));
+        var lost = result.GetProperty("failedItems")[1];
+        Assert.Equal((5_000, "connection_lost"), (lost.GetProperty("index").GetInt32(), lost.GetProperty("code").GetString()));
+        Assert.False(again.TryGetProperty("isError", out _));
+        await CloseAsync(server, token);
+    }
+
+    [Fact(Timeout = LimitMs)]
+    public async Task Four_calls_at_once_each_get_their_own_answer()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var arrived = 0;
+        var all = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartPlugin(PipeHostTests.Ack, async (request, cancel, progress) =>
+        {
+            if (request.Method != EntityCreation.Method)
+            {
+                return await Plugin(request, cancel, progress);
+            }
+
+            // The four are in the plugin at the same time before any is answered.
+            if (Interlocked.Increment(ref arrived) == 4)
+            {
+                all.SetResult();
+            }
+
+            await all.Task.WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            return Created(request);
+        });
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        // Call 3 has 1 circle, call 4 has 2...
+        int[] ids = [3, 4, 5, 6];
+        foreach (var id in ids)
+        {
+            await server.StandardInput.WriteLineAsync(CallLine(id, "create_entities", Circles(id - 2)).AsMemory(), token);
+        }
+
+        await server.StandardInput.FlushAsync(token);
+        var answers = await ReadAnswersAsync(server, ids, token);
+
+        Assert.Equal(
+            [(3, 1), (4, 2), (5, 3), (6, 4)],
+            answers.OrderBy(answer => answer.Key)
+                .Select(answer => (answer.Key, Counts(answer.Value.GetProperty("result").GetProperty("structuredContent")).Item1)));
+        await CloseAsync(server, token);
+    }
+
+    // Each makes the server close its connection, except an answer to no request, which is ignored.
+    [Theory(Timeout = LimitMs)]
+    [InlineData("invalid JSON")]
+    [InlineData("frame too large")]
+    [InlineData("answer to no request")]
+    public async Task A_plugin_that_misbehaves_gives_an_error_and_the_server_keeps_running(string fault)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+            return;
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        var misbehaving = RawPluginAsync(
+            request => request.Method != DrawingInfo.Method ? Frame(Answer(request)) : fault switch
+            {
+                "invalid JSON" => [1, 0, 0, 0, (byte)'{'],
+                "frame too large" => [255, 255, 255, 255],
+                _ => [.. Frame(new Response { Id = 999 }), .. Frame(Answer(request))],
+            },
+            token);
+        using var server = await StartLegacyAsync(token, (PipeNames.ProcessIdVariable, AutocadId));
+        await CallAsync(server, 2, "use_drawing", UseSelected, token);
+
+        var result = await CallAsync(server, 3, "get_drawing_info", "{}", token);
+
+        if (fault == "answer to no request")
+        {
+            Assert.False(result.TryGetProperty("isError", out _));
+        }
+        else
+        {
+            Assert.Equal("connection_lost", Code(result));
+            await misbehaving;
+            StartPlugin(PipeHostTests.Ack, Plugin);
+            Assert.False((await CallAsync(server, 4, "get_drawing_info", "{}", token)).TryGetProperty("isError", out _));
+        }
+
+        await CloseAsync(server, token);
+        await misbehaving;
+    }
+
     private static string ServerPath =>
         Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AutocadMcp.Server.exe" : "AutocadMcp.Server");
 
@@ -358,20 +609,89 @@ public sealed class ServerProcessTests : IAsyncDisposable
 
     private static Task<JsonElement> CallAsync(
         Process server, int id, string tool, string arguments, CancellationToken cancellationToken) =>
-        AskAsync(
-            server,
-            id,
-            $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"{{{{tool}}}}","arguments":{{{{arguments}}}}}}""",
-            cancellationToken);
+        AskAsync(server, id, CallLine(id, tool, arguments), cancellationToken);
+
+    private static string CallLine(int id, string tool, string arguments) =>
+        $$$$"""{"jsonrpc":"2.0","id":{{{{id}}}},"method":"tools/call","params":{"name":"{{{{tool}}}}","arguments":{{{{arguments}}}}}}""";
+
+    /// <summary>Reads the answers, by ID, until it has those of the IDs. In any order.</summary>
+    private static async Task<Dictionary<int, JsonElement>> ReadAnswersAsync(
+        Process server, int[] ids, CancellationToken cancellationToken)
+    {
+        var answers = new Dictionary<int, JsonElement>();
+        while (!ids.All(answers.ContainsKey))
+        {
+            var line = await server.StandardOutput.ReadLineAsync(cancellationToken);
+            Assert.NotNull(line);
+            var answer = Parse(line);
+            if (answer.TryGetProperty("id", out var answered))
+            {
+                answers.Add(answered.GetInt32(), answer);
+            }
+        }
+
+        return answers;
+    }
+
+    // Circles whose center's x is their position in the call.
+    private static string Circles(int count) =>
+        """{"items":[""" + string.Join(",", Enumerable.Range(0, count).Select(i => $$"""{"type":"CIRCLE","center":[{{i}},0],"radius":1}""")) + "]}";
+
+    private static (int Total, int Ok, int Failed, int Skipped) Counts(JsonElement summary) => (
+        summary.GetProperty("total").GetInt32(),
+        summary.GetProperty("ok").GetInt32(),
+        summary.GetProperty("failed").GetInt32(),
+        summary.GetProperty("skipped").GetInt32());
+
+    // Like the plugin for the circles of Circles(): each handle is the item's position in the call.
+    // Those at 4999, 9999... fail. Only those at 1000, 3000... give their handle, so that the result
+    // shows them all, in requests far apart.
+    private static Response Created(Request request)
+    {
+        var positions = request.Params.GetProperty("items").EnumerateArray()
+            .Select((item, index) => (Position: (int)item.GetProperty("center")[0].GetDouble(), Index: index))
+            .ToList();
+        return new Response
+        {
+            Id = request.Id,
+            Result = JsonSerializer.SerializeToElement(
+                new BatchResult
+                {
+                    Total = positions.Count,
+                    Ok = positions.Count(item => item.Position % 5_000 != 4_999),
+                    Skipped = 0,
+                    Failed =
+                    [
+                        .. positions.Where(item => item.Position % 5_000 == 4_999)
+                            .Select(item => new ItemError { Index = item.Index, Code = ErrorCode.NotFound, Message = "No layer named Murs." }),
+                    ],
+                    Created =
+                    [
+                        .. positions.Where(item => item.Position % 2_000 == 1_000)
+                            .Select(item => new CreatedObject { Index = item.Index, Handle = item.Position.ToString("X", CultureInfo.InvariantCulture) }),
+                    ],
+                },
+                ProtocolJsonContext.Default.BatchResult),
+        };
+    }
+
+    private static byte[] Frame(Message message)
+    {
+        var json = message.ToJson();
+        return [.. BitConverter.GetBytes(json.Length), .. json];
+    }
 
     private static string? Text(JsonElement result) => result.GetProperty("content")[0].GetProperty("text").GetString();
 
     private static string? Code(JsonElement result) =>
         result.GetProperty("_meta").GetProperty(ToolErrors.MetaKey).GetProperty("code").GetString();
 
-    // Like the real plugin with a drawing open, whose ID is d1.
     private static Task<Response> Plugin(Request request, CancellationToken cancel, IProgress<Progress> progress) =>
-        Task.FromResult(request.Method switch
+        Task.FromResult(Answer(request));
+
+    // Like the real plugin with a drawing open, whose ID is d1.
+    private static Response Answer(Request request) =>
+        request.Method switch
         {
             DrawingList.Method => new Response
             {
@@ -387,7 +707,7 @@ public sealed class ServerProcessTests : IAsyncDisposable
                     DrawingInfoTests.Samples["saved"].Info, ProtocolJsonContext.Default.DrawingInfo),
             },
             _ => Response.Failure(request.Id, ErrorCode.UnknownMethod, $"Unknown method: {request.Method}"),
-        });
+        };
 
     private static async Task CloseAsync(Process server, CancellationToken cancellationToken)
     {
@@ -459,5 +779,27 @@ public sealed class ServerProcessTests : IAsyncDisposable
     {
         plugin = new PipeHost(PipeNames.ForProcess(autocadId), ack, handler, _ => { });
         plugin.Start();
+    }
+
+    /// <summary>
+    /// A plugin that writes the bytes that it is given for each request, to misbehave. At the first
+    /// null, it closes the connection without answering, like a crash.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private async Task RawPluginAsync(Func<Request, byte[]?> answer, CancellationToken token)
+    {
+        await using var pipe = new NamedPipeServerStream(
+            PipeNames.ForProcess(autocadId),
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var connection = new MessageConnection(pipe);
+        await pipe.WaitForConnectionAsync(token);
+        await Handshake.AcceptAsync(connection, PipeHostTests.Ack, token);
+        while (await connection.ReadAsync(token) is Request request && answer(request) is { } bytes)
+        {
+            await pipe.WriteAsync(bytes, token);
+        }
     }
 }
