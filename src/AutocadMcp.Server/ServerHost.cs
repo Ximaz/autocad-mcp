@@ -75,10 +75,13 @@ internal static class ServerHost
             .AddCallToolFilter(next => audit.Filter(autocad, next))
             .AddCallToolFilter(next => ToolErrors.Filter(log, next))
 
+            // Before the arguments are checked: correcting them wouldn't help.
+            .AddCallToolFilter(next => settings.ReadOnly ? ToolCatalogue.RefuseWrites(next) : next)
+
             // Inside ToolErrors.Filter, which makes their exceptions results.
             .AddCallToolFilter(Arguments.Filter)
             .AddCallToolFilter(Results.Filter)
-            .AddListToolsFilter(ToolCatalogue.List))
+            .AddListToolsFilter(next => ToolCatalogue.List(settings.ReadOnly, next)))
         .WithMessageFilters(filters => filters.AddOutgoingFilter(ToolCatalogue.NeverChanges)));
 
         // Never disposed: that would wait for a tool that ignores its cancellation, even after

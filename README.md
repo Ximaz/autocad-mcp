@@ -150,6 +150,10 @@ that only reads, and never allow one tool:
 `effect` is `allow`, `ask` or `deny`. Don't put autocad rules in an agent's own `permissions`:
 OpenCode applies them last, so they would win over these.
 
+To let the assistant only read drawings, set `"environment": { "AUTOCAD_MCP_READONLY": "1" }` in
+the `autocad` server of your `opencode.jsonc`, then restart OpenCode. The assistant then sees only
+the tools that read, and the server refuses the others without running them.
+
 ## Uninstall
 
 1. Close AutoCAD and OpenCode.
