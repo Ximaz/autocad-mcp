@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Layer 4 (TST-07): loaded by AutoCAD's Core Console, next to the plugin. Like the plugin, it
+       may only use .NET's own assemblies and AutoCAD's: no test framework inside AutoCAD. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AutocadMcp.Plugin\AutocadMcp.Plugin.csproj" />
+    <PackageReference Include="AutoCAD.NET.Core" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

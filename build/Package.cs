@@ -4,7 +4,8 @@
 // Makes the release zip (CI-02). From the repository's root:
 //     dotnet run build/Package.cs -- <output folder> [version]
 // A release (CI-03) gives the version from its tag; it replaces the one in Directory.Build.props.
-// The folder gets autocad-mcp.zip, the only release file (PKG-02). The zip has one folder,
+// The folder gets autocad-mcp.zip, the only release file (PKG-02), and autocad-mcp-tests.zip, the
+// headless tests for the test computer (TST-07), which is never released. The zip has one folder,
 // autocad-mcp, with install.cmd, THIRD-PARTY-NOTICES.txt, SHA256SUMS and the bundle. The server
 // exe and the OpenCode template (PKG-03) are only in the bundle. The script checks what it makes,
 // so a wrong bundle, or a dependency that AutoCAD would load (TST-05), fails CI.
@@ -160,7 +161,37 @@ void Package()
     }
 
     CheckRelease(zipPath, version);
+    PackageTests(version, plugin, dotnet);
     Console.Write(sums);
+}
+
+// The headless tests' kit (TST-07), with the release's own plugin DLLs: the tests run what ships.
+// run-tests.cmd copies the DLLs where run-tests.scr loads them.
+void PackageTests(string version, string plugin, List<string> dotnet)
+{
+    var built = Path.Combine(work, "tests");
+    Dotnet("build", "tests/AutocadMcp.HeadlessTests", "-c", "Release", "-o", built, $"-p:Version={version}");
+    var tests = Path.Combine(built, "AutocadMcp.HeadlessTests.dll");
+    CheckReferences(tests, [.. dotnet, "AcDbMgd", "AcCoreMgd", "AutocadMcp.Plugin", "AutocadMcp.Protocol"]);
+
+    var kit = new Dictionary<string, string>
+    {
+        ["AutocadMcp.HeadlessTests.dll"] = tests,
+        ["AutocadMcp.Plugin.dll"] = Path.Combine(plugin, "AutocadMcp.Plugin.dll"),
+        ["AutocadMcp.Protocol.dll"] = Path.Combine(plugin, "AutocadMcp.Protocol.dll"),
+        ["run-tests.cmd"] = "tests/AutocadMcp.HeadlessTests/run-tests.cmd",
+        ["run-tests.scr"] = "tests/AutocadMcp.HeadlessTests/run-tests.scr",
+    };
+    foreach (var script in kit.Values.Where(file => file.StartsWith("tests/", StringComparison.Ordinal)))
+    {
+        Check(!Regex.IsMatch(File.ReadAllText(script), "(?<!\r)\n"), $"{script} must have Windows line endings (CRLF).");
+    }
+
+    using var zip = ZipFile.Open(Path.Combine(output, $"{Root}-tests.zip"), ZipArchiveMode.Create);
+    foreach (var (entry, file) in kit)
+    {
+        zip.CreateEntryFromFile(file, $"{Root}-tests/{entry}", CompressionLevel.Optimal);
+    }
 }
 
 // What PKG-01 (#36) asks of the bundle, and SHA256SUMS, read from the zip that is shipped.

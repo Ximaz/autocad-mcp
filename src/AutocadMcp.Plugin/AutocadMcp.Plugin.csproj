@@ -12,6 +12,8 @@
   <ItemGroup>
     <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
     <ProjectReference Include="..\AutocadMcp.Protocol\AutocadMcp.Protocol.csproj" />
+    <!-- They call the handlers inside AutoCAD (TST-07). -->
+    <InternalsVisibleTo Include="AutocadMcp.HeadlessTests" />
     <!-- Compile-time only: AutoCAD provides these DLLs. Not the AutoCAD.NET package, which adds
          AcMgd: headless AutoCAD (accoreconsole.exe) can't load code that uses it. -->
     <PackageReference Include="AutoCAD.NET.Core" ExcludeAssets="runtime" PrivateAssets="all" />
