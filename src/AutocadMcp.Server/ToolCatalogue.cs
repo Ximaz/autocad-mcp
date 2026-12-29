@@ -108,13 +108,17 @@ internal static class ToolCatalogue
     }
 
     /// <summary>Sorts the tools by name, and lets clients cache the list.</summary>
+    /// <param name="readOnly">Read-only mode: only the tools that only read.</param>
+    /// <param name="next">Lists the tools.</param>
     public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> List(
-        McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) => async (request, cancellationToken) =>
+        bool readOnly, McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) => async (request, cancellationToken) =>
     {
         var result = await next(request, cancellationToken);
 
         // .NET doesn't promise any order for a class's methods.
-        result.Tools = [.. result.Tools.OrderBy(tool => tool.Name, StringComparer.Ordinal)];
+        result.Tools = [.. result.Tools
+            .Where(tool => !readOnly || tool.Annotations?.ReadOnlyHint == true)
+            .OrderBy(tool => tool.Name, StringComparer.Ordinal)];
 
         // These fields are new in 2026-07-28, and older clients can refuse them. Versions are
         // dates, so they compare as text. The SDK has the same test, but it isn't public.
@@ -127,6 +131,15 @@ internal static class ToolCatalogue
 
         return result;
     };
+
+    /// <summary>In read-only mode, refuses the tools that change something, without running them.</summary>
+    /// <remarks>Also for clients that kept the whole list from an earlier run.</remarks>
+    /// <param name="next">Runs the tool.</param>
+    public static McpRequestHandler<CallToolRequestParams, CallToolResult> RefuseWrites(
+        McpRequestHandler<CallToolRequestParams, CallToolResult> next) => (request, cancellationToken) =>
+        request.MatchedPrimitive is McpServerTool { ProtocolTool.Annotations.ReadOnlyHint: not true }
+            ? ValueTask.FromResult(ToolErrors.ToResult(ToolErrors.ReadOnlyMode, "", null))
+            : next(request, cancellationToken);
 
     /// <summary>Tells clients that the tool list never changes.</summary>
     /// <remarks>

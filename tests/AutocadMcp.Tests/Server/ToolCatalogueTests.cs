@@ -117,6 +117,29 @@ public sealed partial class ToolCatalogueTests : IDisposable
         Assert.Null(answers[1]["cacheScope"]);
     }
 
+    // SEC-02, with the real tools: a new tool that changes something must be hidden too.
+    [Fact(Timeout = LimitMs)]
+    public async Task Read_only_mode_lists_only_the_tools_that_read_and_refuses_the_others()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = new ServerExchange(
+            folder, _ => { }, settings: new Settings { AuditFolder = Path.Combine(folder, "audit"), ReadOnly = true });
+        var list = await server.SendAsync(List, token);
+
+        // Without arguments: refused for the mode, before they are checked. Without AutoCAD: the
+        // read tool runs, and fails for that.
+        var write = await server.SendAsync(Call(3, "delete_entities"), token);
+        var read = await server.SendAsync(Call(4, "get_drawing_info"), token);
+
+        Assert.Equal(["get_drawing_info", "get_entities", "list_blocks", "list_layers", "query_entities", "use_drawing"], Names(list!));
+        Assert.Equal("readonly_mode", write!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+        Assert.True(write["isError"]!.GetValue<bool>());
+        Assert.NotEqual("readonly_mode", read!["_meta"]![ToolErrors.MetaKey]!["code"]!.GetValue<string>());
+
+        static string Call(int id, string tool) =>
+            $$$"""{"jsonrpc":"2.0","id":{{{id}}},"method":"tools/call","params":{"name":"{{{tool}}}","arguments":{},{{{Meta}}}}}""";
+    }
+
     [Fact]
     public void A_good_tool_has_no_problems() => Assert.Empty(ProblemsWith(_ => { }));
 
