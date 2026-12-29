@@ -90,7 +90,10 @@ public sealed class EntryPoint : IExtensionApplication
             requests,
             () => Application.DocumentManager.MdiActiveDocument,
             () => Application.DocumentManager.Cast<Document>(),
-            static document => document.LockDocument(),
+            // Each lock is one undo step. Named, so that AutoCAD's undo list shows the assistant's
+            // steps (TOOL-12). A request that takes several steps (PLG-04) is several undo steps:
+            // one lock for the whole request also took in what the user did meanwhile (seen on the VM).
+            static document => document.LockDocument(DocumentLockMode.Write, "AUTOCADMCP", "AutoCAD MCP", true),
             static document => document.Name,
             log.Write);
         pluginVersion = typeof(EntryPoint).Assembly

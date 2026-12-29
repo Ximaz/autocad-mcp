@@ -120,6 +120,15 @@ file (`autocad_save_copy`), but never replaces a file that already exists. The d
 unsaved: AutoCAD still marks it as changed, and asks whether to save it when you close it. Save it
 yourself, as usual.
 
+## Undoing the assistant's changes
+
+Each change the assistant makes is usually one step in AutoCAD's undo list, named **AutoCAD MCP**:
+one Ctrl+Z undoes it, Ctrl+Y redoes it. A big change that takes more than about a second, like
+deleting thousands of objects, is split into steps of about a second each, so that AutoCAD keeps
+answering you meanwhile. So is, rarely, a change where AutoCAD failed on some objects. Undo it with
+one Ctrl+Z per step, or choose all its **AutoCAD MCP** steps at once in the list next to AutoCAD's
+Undo button. What you do in AutoCAD meanwhile stays in steps of its own.
+
 ## Choose what the assistant may do
 
 OpenCode names each tool `autocad_<tool>`, for example `autocad_get_drawing_info`. With the
